@@ -52,8 +52,12 @@ export async function fetchPoolFingerprintMap(): Promise<Map<string, string>> {
   return map;
 }
 
-function parseCurriculumWeek(value: unknown): number {
-  const num = Number(value);
+// Hem sayı (9) hem de soru üretim promptundaki yazı biçimini ("9. Hafta") kabul eder.
+export function parseCurriculumWeek(value: unknown): number {
+  const num =
+    typeof value === 'number'
+      ? value
+      : Number(String(value ?? '').match(/\d+/)?.[0] ?? NaN);
   if (Number.isFinite(num) && num >= 1 && num <= 36) {
     return Math.round(num);
   }
