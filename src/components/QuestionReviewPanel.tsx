@@ -411,6 +411,7 @@ export const QuestionReviewPanel: React.FC<QuestionReviewPanelProps> = ({
               <SvgPreview svgCode={currentQuestion.svg_code} />
 
               <FormattedQuestionText
+                key={currentQuestion.id}
                 text={
                   currentQuestion.question_text ?? currentQuestion.outcome_title
                 }

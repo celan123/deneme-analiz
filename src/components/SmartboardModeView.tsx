@@ -303,7 +303,10 @@ export const SmartboardModeView: React.FC<SmartboardModeViewProps> = ({
                   )}
 
                   {/* SORU KÖKÜ */}
-                  <div className="text-lg sm:text-xl font-semibold text-slate-900 leading-relaxed whitespace-pre-line">
+                  <div
+                    key={currentQ.id}
+                    className="text-lg sm:text-xl font-semibold text-slate-900 leading-relaxed whitespace-pre-line"
+                  >
                     {currentQ.question_text}
                   </div>
 

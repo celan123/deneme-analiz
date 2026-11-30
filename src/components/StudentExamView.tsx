@@ -1022,6 +1022,7 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
 
                 <div className="text-base sm:text-lg font-semibold text-slate-900 leading-relaxed whitespace-pre-line">
                   <FormattedQuestionText
+  key={currentQuestion.id}
   text={currentQuestion.question_text ?? currentQuestion.outcome_title}
   className="text-base sm:text-lg font-semibold text-slate-900 leading-relaxed"
 />
