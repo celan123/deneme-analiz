@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import type { PoolQuestion, ValidOption } from '../types/exam';
 import { SvgPreview } from './SvgPreview';
+import { OptionContent } from './OptionContent';
 
 interface QuestionHoverPreviewProps {
   question: PoolQuestion;
@@ -66,7 +67,7 @@ export const QuestionHoverPreview: React.FC<QuestionHoverPreviewProps> = ({
         {/* ŞIKLAR */}
         <div className="space-y-2.5">
           {availableOptions.map((opt) => {
-            const optionLabel = question.options?.[opt] ?? `${opt} Seçeneği`;
+            const optionValue = question.options?.[opt];
 
             return (
               <div
@@ -77,7 +78,7 @@ export const QuestionHoverPreview: React.FC<QuestionHoverPreviewProps> = ({
                   {opt}
                 </span>
                 <span className="text-sm font-semibold text-slate-800">
-                  {optionLabel}
+                  <OptionContent value={optionValue} fallback={`${opt} Seçeneği`} />
                 </span>
               </div>
             );

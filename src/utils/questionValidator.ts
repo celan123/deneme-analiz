@@ -68,7 +68,11 @@ export function questionFingerprint(
   return `${normalizeForCompare(questionText)}||${opts.join('|')}`;
 }
 
-function checkSvg(svg: string, issues: QuestionIssue[]) {
+/**
+ * Görsel şıklardaki SVG'ler küçük kutularda gösterildiği için en-boy oranı
+ * kuralı uygulanmaz (Ay evresi gibi kare çizimler olabilir).
+ */
+function checkSvg(svg: string, issues: QuestionIssue[], { option = false } = {}) {
   const svgMatch = svg.match(/<svg[\s\S]*<\/svg>/i);
   if (!svgMatch) {
     issues.push({ level: 'error', message: 'SVG kodunda <svg>…</svg> bulunamadı.' });
@@ -95,7 +99,7 @@ function checkSvg(svg: string, issues: QuestionIssue[]) {
   );
   if (!vb) {
     issues.push({ level: 'error', message: 'SVG viewBox tanımlı değil.' });
-  } else {
+  } else if (!option) {
     const w = Number(vb[1]);
     const h = Number(vb[2]);
     if (h > 0) {
@@ -165,6 +169,16 @@ export function validateAgentQuestions(
       issues.push({ level: 'error', message: `Eksik/boş şık: ${missing.join(', ')}.` });
     if (extra.length > 0)
       issues.push({ level: 'error', message: `Fazla şık: ${extra.join(', ')} (yalnızca A–D).` });
+
+    // Görsel şıklar (SVG): güvenlik, viewBox ve yazı boyutu
+    for (const k of REQUIRED_OPTIONS) {
+      const value = options[k];
+      if (typeof value === 'string' && /<svg[\s>]/i.test(value)) {
+        const optionIssues: QuestionIssue[] = [];
+        checkSvg(value, optionIssues, { option: true });
+        optionIssues.forEach((i) => issues.push({ ...i, message: `${k} şıkkı: ${i.message}` }));
+      }
+    }
 
     const correct = String(q.dogruCevap ?? '').trim().toUpperCase();
     const correctValid = REQUIRED_OPTIONS.includes(correct as ValidOption);

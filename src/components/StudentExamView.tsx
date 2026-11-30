@@ -28,6 +28,7 @@ import {
 } from './QuestionDrawingArea';
 import { StudentPostExamReport } from './StudentPostExamReport';
 import { SvgPreview } from './SvgPreview';
+import { OptionContent } from './OptionContent';
 
 interface StudentExamViewProps {
   exam: Exam;
@@ -1031,8 +1032,7 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
             <div className="space-y-2.5 pt-1">
               {availableOptions.map((opt) => {
                 const isSelected = selectedAnswers[currentQuestion.id] === opt;
-                const optionLabel =
-                  currentQuestion.options?.[opt] ?? `${opt} Seçeneği`;
+                const optionValue = currentQuestion.options?.[opt];
 
                 return (
                   <button
@@ -1055,7 +1055,7 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
                       {opt}
                     </span>
                     <span className="text-sm font-semibold text-slate-800">
-                      {optionLabel}
+                      <OptionContent value={optionValue} fallback={`${opt} Seçeneği`} />
                     </span>
                   </button>
                 );

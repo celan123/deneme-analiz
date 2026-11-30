@@ -5,6 +5,7 @@ import type { AgentQuestionInput, ValidOption } from '../types/exam';
 import { validateAgentQuestions } from '../utils/questionValidator';
 import { ImportValidationReport } from './ImportValidationReport';
 import { SvgPreview } from './SvgPreview';
+import { OptionContent } from './OptionContent';
 
 interface ExamImportViewProps {
   isLiveDb: boolean;
@@ -365,7 +366,7 @@ export const ExamImportView: React.FC<ExamImportViewProps> = ({
                         >
                           {k}
                         </span>
-                        <span>{q.secenekler[k]}</span>
+                        <span><OptionContent value={q.secenekler[k]} fallback="—" /></span>
                       </div>
                     );
                   })}

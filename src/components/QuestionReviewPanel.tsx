@@ -11,6 +11,7 @@ import type { UserProfile } from '../types/auth';
 import type { ValidOption } from '../types/exam';
 import { FormattedQuestionText } from './FormattedQuestionText';
 import { SvgPreview } from './SvgPreview';
+import { OptionContent } from './OptionContent';
 
 interface QuestionReviewPanelProps {
   userId: string;
@@ -439,7 +440,7 @@ export const QuestionReviewPanel: React.FC<QuestionReviewPanelProps> = ({
                         {opt}
                       </span>
                       <span className="text-xs sm:text-sm font-semibold text-slate-800">
-                        {currentQuestion.options?.[opt] ?? `${opt} Seçeneği`}
+                        <OptionContent value={currentQuestion.options?.[opt]} fallback={`${opt} Seçeneği`} />
                       </span>
                     </div>
                   );

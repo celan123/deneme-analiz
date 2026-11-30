@@ -6,6 +6,7 @@ import {
   type DrawingStroke,
 } from './QuestionDrawingArea';
 import { SvgPreview } from './SvgPreview';
+import { OptionContent } from './OptionContent';
 
 interface SmartboardModeViewProps {
   payload: SmartboardPayload;
@@ -345,7 +346,7 @@ export const SmartboardModeView: React.FC<SmartboardModeViewProps> = ({
                                 {opt}
                               </span>
                               <span className="text-base font-semibold text-slate-900 pt-1">
-                                {currentQ.options?.[opt] ?? `${opt} Seçeneği`}
+                                <OptionContent value={currentQ.options?.[opt]} fallback={`${opt} Seçeneği`} />
                               </span>
                             </div>
 

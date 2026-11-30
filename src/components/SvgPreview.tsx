@@ -4,7 +4,7 @@ interface SvgPreviewProps {
   svgCode?: string | null;
 }
 
-function normalizeAndSanitizeSvg(raw: string): string | null {
+export function normalizeAndSanitizeSvg(raw: string): string | null {
   let cleaned = raw.trim();
 
   // Markdown ```svg ... ``` sarmalı varsa temizle
