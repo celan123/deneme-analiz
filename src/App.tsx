@@ -14,6 +14,7 @@ import rawExamData from './data/mockExamData.json';
 import { isSupabaseConfigured } from './lib/supabase';
 import {  fetchAllExams,  fetchExamDataset,  submitStudentExam,} from './services/examService';
 import { QuestionReviewPanel } from './components/QuestionReviewPanel';
+import { gulGosterilsinMi } from './components/GulKarsilama';
 import type { SmartboardPayload } from './services/smartboardService';
 import type {
   Exam,
@@ -225,6 +226,7 @@ function App() {
     return (
       <QuestionReviewPanel
         userId={user.id}
+        karsilamaGulu={gulGosterilsinMi(user.email)}
         profile={profile}
         onProfileUpdated={refreshProfile}
         onExit={() => {
@@ -388,6 +390,7 @@ const isTeacherOnly = profile?.role === 'teacher';
     return (
       <QuestionReviewPanel
         userId={user.id}
+        karsilamaGulu={gulGosterilsinMi(user.email)}
         profile={profile}
         onProfileUpdated={refreshProfile}
         onExit={

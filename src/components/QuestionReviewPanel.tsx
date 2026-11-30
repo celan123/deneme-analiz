@@ -12,9 +12,15 @@ import type { ValidOption } from '../types/exam';
 import { FormattedQuestionText } from './FormattedQuestionText';
 import { SvgPreview } from './SvgPreview';
 import { OptionContent } from './OptionContent';
+import { Gul, GulKarsilama } from './GulKarsilama';
+
+/** Gül karşılamasının ilk girişte en az kalacağı süre */
+const GUL_MIN_MS = 2200;
 
 interface QuestionReviewPanelProps {
   userId: string;
+  /** Bekleme ekranında gül göster (kişisel karşılama) */
+  karsilamaGulu?: boolean;
   profile: (UserProfile & { subject?: string | null }) | null;
   onProfileUpdated?: () => Promise<void>;
   onExit?: () => void;
@@ -33,6 +39,7 @@ const DEFAULT_SUBJECTS = [
 
 export const QuestionReviewPanel: React.FC<QuestionReviewPanelProps> = ({
   userId,
+  karsilamaGulu = false,
   profile,
   onProfileUpdated,
   onExit,
@@ -53,6 +60,14 @@ export const QuestionReviewPanel: React.FC<QuestionReviewPanelProps> = ({
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [toast, setToast] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Yükleme çok kısa sürse de gül bir an görünüp kaybolmasın
+  const [gulBekliyor, setGulBekliyor] = useState<boolean>(karsilamaGulu);
+
+  useEffect(() => {
+    if (!karsilamaGulu) return;
+    const t = window.setTimeout(() => setGulBekliyor(false), GUL_MIN_MS);
+    return () => window.clearTimeout(t);
+  }, [karsilamaGulu]);
 
   // Aktif inceleme süresi sayacı (ekran kapanınca / sekme değişince durur)
   const accumulatedMsRef = useRef<number>(0);
@@ -206,6 +221,7 @@ export const QuestionReviewPanel: React.FC<QuestionReviewPanelProps> = ({
       <div className="min-h-screen bg-slate-100 flex items-center justify-center p-4">
         <div className="w-full max-w-md bg-white rounded-3xl shadow-lg border border-slate-200 p-6 space-y-5">
           <div className="space-y-1 text-center">
+            {karsilamaGulu && <Gul className="w-24 h-28 mx-auto" />}
             <span className="inline-block px-3 py-1 rounded-full bg-indigo-50 text-indigo-700 text-[11px] font-extrabold uppercase tracking-wider">
               Soru Kalite Kontrol Paneli
             </span>
@@ -348,7 +364,9 @@ export const QuestionReviewPanel: React.FC<QuestionReviewPanelProps> = ({
         )}
 
         {/* İÇERİK */}
-        {loading ? (
+        {karsilamaGulu && (loading || gulBekliyor) ? (
+          <GulKarsilama ad={profile?.full_name} />
+        ) : loading ? (
           <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center text-xs font-bold text-slate-500">
             Sorular yükleniyor...
           </div>
