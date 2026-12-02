@@ -70,8 +70,9 @@ const GRADE_LEVELS = [5, 6, 7, 8, 9, 10, 11, 12];
 
 const LGS_SUBJECT_QUOTAS: Record<string, number> = {
   Türkçe: 20,
-  'T.C. İnkılap Tarihi': 10,
-  'Din Kültürü': 10,
+  // Anahtarlar havuzdaki ders adlarıyla (question_pool.subject) birebir aynı olmalı; sorular bu adla çekilir
+  'T.C. İnkılap Tarihi ve Atatürkçülük': 10,
+  'Din Kültürü ve Ahlak Bilgisi': 10,
   İngilizce: 10,
   Matematik: 20,
   'Fen Bilimleri': 20,

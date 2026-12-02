@@ -33,8 +33,9 @@ const DEFAULT_SUBJECTS = [
   'Sosyal Bilgiler',
   'Türkçe',
   'İngilizce',
-  'Din Kültürü',
-  'T.C. İnkılap Tarihi',
+  // Ders adları havuzdaki (question_pool.subject) adlarla birebir aynı olmalı; aksi hâlde listede iki kez görünür
+  'Din Kültürü ve Ahlak Bilgisi',
+  'T.C. İnkılap Tarihi ve Atatürkçülük',
 ];
 
 export const QuestionReviewPanel: React.FC<QuestionReviewPanelProps> = ({
