@@ -225,7 +225,7 @@ export const WhatsappMessages: React.FC = () => {
       <div className="flex flex-wrap items-center gap-2 mb-3">
         <h2 className="text-lg font-bold text-slate-900 mr-auto flex items-center gap-2">
           <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
-          Müşteri Mesajları
+          İnceleme Takibi
         </h2>
         <input
           type="search"

@@ -522,7 +522,7 @@ const isTeacherOnly = profile?.role === 'teacher';
                         : 'text-slate-700 hover:bg-slate-200'
                     }`}
                   >
-                    WhatsApp
+                    Mesajlar
                   </button>
                 )}
 
