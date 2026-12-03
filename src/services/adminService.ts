@@ -68,16 +68,139 @@ export function parseCurriculumWeek(value: unknown): number {
 // 1. MERKEZİ SORU HAVUZU İŞLEMLERİ
 // ============================================================================
 
-export async function fetchQuestionPool(): Promise<PoolQuestion[]> {
+// Supabase API'si tek istekte en çok 1000 satır döndürür; fazlası sessizce kesilir.
+// Havuzun TAMAMI hiçbir zaman istemciye indirilmez: sayılar havuz_ozeti()
+// fonksiyonundan gelir, listeler ünite ünite çekilir.
+const PAGE_SIZE = 1000;
+
+/** Sınıf × ders × ünite başına aktif / arşiv soru sayısı (veritabanında sayılır). */
+export interface PoolSummaryRow {
+  grade: number | null;
+  subject: string;
+  unit: string | null;
+  aktif: number;
+  arsiv: number;
+}
+
+export async function fetchPoolSummary(): Promise<PoolSummaryRow[]> {
+  if (!supabase) throw new Error('Supabase bağlantısı hazır değil.');
+  const { data, error } = await supabase.rpc('havuz_ozeti');
+  if (error) throw error;
+  return (data ?? []) as PoolSummaryRow[];
+}
+
+/**
+ * Tek bir ünitenin sorularını döndürür. Ünite başına 1000 sorunun altında
+ * kalınacak olsa da güvence için sayfa sayfa okur.
+ */
+export async function fetchPoolUnitQuestions(params: {
+  grade: number | null;
+  subject: string;
+  unit: string | null;
+  includeArchived?: boolean;
+}): Promise<PoolQuestion[]> {
   if (!supabase) throw new Error('Supabase bağlantısı hazır değil.');
 
+  const rows: PoolQuestion[] = [];
+  for (let from = 0; ; from += PAGE_SIZE) {
+    let query = supabase
+      .from('question_pool')
+      .select('*')
+      .eq('subject', params.subject);
+    query =
+      params.grade == null
+        ? query.is('grade', null)
+        : query.eq('grade', params.grade);
+    query =
+      params.unit == null ? query.is('unit', null) : query.eq('unit', params.unit);
+    if (!params.includeArchived) query = query.is('archived_at', null);
+
+    const { data, error } = await query
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: true })
+      .range(from, from + PAGE_SIZE - 1);
+
+    if (error) throw error;
+    rows.push(...((data ?? []) as PoolQuestion[]));
+    if (!data || data.length < PAGE_SIZE) break;
+  }
+  return rows;
+}
+
+export async function fetchPoolQuestionById(
+  id: string
+): Promise<PoolQuestion | null> {
+  if (!supabase) throw new Error('Supabase bağlantısı hazır değil.');
   const { data, error } = await supabase
     .from('question_pool')
     .select('*')
-    .order('created_at', { ascending: false });
-
+    .eq('id', id)
+    .maybeSingle();
   if (error) throw error;
-  return (data ?? []) as PoolQuestion[];
+  return (data as PoolQuestion | null) ?? null;
+}
+
+/**
+ * Soruyu arşivler ya da arşivden çıkarır. Soru SİLİNMEZ: silme, geçmiş sınavların
+ * sorularını ve öğrenci cevaplarını da (CASCADE) siler.
+ */
+export async function setPoolQuestionArchived(
+  id: string,
+  archived: boolean
+): Promise<PoolQuestion> {
+  if (!supabase) throw new Error('Supabase bağlantısı hazır değil.');
+  const { data, error } = await supabase
+    .from('question_pool')
+    .update({ archived_at: archived ? new Date().toISOString() : null })
+    .eq('id', id)
+    .select('*')
+    .single();
+  if (error) throw error;
+  return data as PoolQuestion;
+}
+
+/** Sınav sihirbazı için kazanım özeti (havuz indirilmeden). */
+export interface WizardOutcomeRow {
+  subject: string;
+  outcome_code: string;
+  outcome_title: string;
+  min_week: number;
+  soru_sayisi: number;
+}
+
+export async function fetchWizardOutcomeSummary(
+  grades: number[]
+): Promise<WizardOutcomeRow[]> {
+  if (!supabase) throw new Error('Supabase bağlantısı hazır değil.');
+  const { data, error } = await supabase.rpc('sihirbaz_kazanim_ozeti', {
+    p_grades: grades,
+  });
+  if (error) throw error;
+  return (data ?? []) as WizardOutcomeRow[];
+}
+
+/** Bir ders için koşullara uyan rastgele soru kimliklerini veritabanında seçer. */
+export async function pickWizardQuestionIds(params: {
+  subject: string;
+  count: number;
+  grades: number[];
+  startWeek: number;
+  endWeek: number;
+  allTopics: boolean;
+  excludedOutcomeCodes: string[];
+}): Promise<string[]> {
+  if (!supabase) throw new Error('Supabase bağlantısı hazır değil.');
+  const { data, error } = await supabase.rpc('sihirbaz_soru_sec', {
+    p_subject: params.subject,
+    p_count: params.count,
+    p_grades: params.grades,
+    p_start_week: params.startWeek,
+    p_end_week: params.endWeek,
+    p_all_topics: params.allTopics,
+    p_excluded: params.excludedOutcomeCodes,
+  });
+  if (error) throw error;
+  return (data ?? []) as string[];
 }
 
 export async function importQuestionsToPool(
@@ -163,12 +286,6 @@ export async function updatePoolQuestion(
 
   if (error) throw error;
   return data as PoolQuestion;
-}
-
-export async function deletePoolQuestion(id: string): Promise<void> {
-  if (!supabase) throw new Error('Supabase bağlantısı hazır değil.');
-  const { error } = await supabase.from('question_pool').delete().eq('id', id);
-  if (error) throw error;
 }
 
 // ============================================================================

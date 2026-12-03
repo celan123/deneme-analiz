@@ -201,6 +201,8 @@ export interface PoolQuestion {
   calibrated_discrimination?: number | null;
   attempt_count?: number;
   created_at?: string;
+  /** Dolu ise soru arşivdedir: yeni sınavlara, incelemeye ve sayılara girmez. */
+  archived_at?: string | null;
 }
 export interface RankedParticipant {
   student_id: string;

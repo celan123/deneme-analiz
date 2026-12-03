@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { PoolQuestion } from '../types/exam';
+import type { WizardOutcomeRow } from '../services/adminService';
 
 export type PoolQuestionWithWeek = PoolQuestion & {
   curriculum_week?: number | null;
@@ -13,7 +14,8 @@ export interface SubjectCurriculumSelection {
 }
 
 interface CurriculumTimelineSelectorProps {
-  pool: PoolQuestionWithWeek[];
+  /** Havuzun kazanım özeti (veritabanında sayılır; havuz indirilmez) */
+  outcomes: WizardOutcomeRow[];
   startWeek: number;
   endWeek: number;
   onRangeChange: (startWeek: number, endWeek: number) => void;
@@ -73,7 +75,7 @@ function getMonthForWeek(week: number): MonthSegment {
 export const CurriculumTimelineSelector: React.FC<
   CurriculumTimelineSelectorProps
 > = ({
-  pool,
+  outcomes,
   startWeek,
   endWeek,
   onRangeChange,
@@ -146,12 +148,12 @@ export const CurriculumTimelineSelector: React.FC<
     };
   }, [draggingHandle]);
 
-  // Havuzu ders -> kazanım bazında grupla
+  // Kazanım özetini ders -> kazanım bazında grupla
   const outcomesBySubject = useMemo(() => {
     const subjectMap = new Map<string, Map<string, OutcomeSummary>>();
 
-    for (const q of pool) {
-      const subject = q.subject || 'Genel';
+    for (const o of outcomes) {
+      const subject = o.subject || 'Genel';
       if (visibleSubjects && !visibleSubjects.includes(subject)) continue;
 
       let outcomeMap = subjectMap.get(subject);
@@ -160,22 +162,20 @@ export const CurriculumTimelineSelector: React.FC<
         subjectMap.set(subject, outcomeMap);
       }
 
-      const week =
-        typeof q.curriculum_week === 'number' && q.curriculum_week >= 1
-          ? q.curriculum_week
-          : 1;
+      const week = o.min_week >= 1 ? o.min_week : 1;
+      const count = Number(o.soru_sayisi) || 0;
 
-      const existing = outcomeMap.get(q.outcome_code);
+      const existing = outcomeMap.get(o.outcome_code);
       if (!existing) {
-        outcomeMap.set(q.outcome_code, {
-          outcome_code: q.outcome_code,
-          outcome_title: q.outcome_title,
+        outcomeMap.set(o.outcome_code, {
+          outcome_code: o.outcome_code,
+          outcome_title: o.outcome_title,
           subject,
           minWeek: week,
-          questionCount: 1,
+          questionCount: count,
         });
       } else {
-        existing.questionCount += 1;
+        existing.questionCount += count;
         if (week < existing.minWeek) {
           existing.minWeek = week;
         }
@@ -192,7 +192,7 @@ export const CurriculumTimelineSelector: React.FC<
       );
     }
     return result;
-  }, [pool, visibleSubjects]);
+  }, [outcomes, visibleSubjects]);
 
   const subjects = useMemo(() => {
     if (visibleSubjects && visibleSubjects.length > 0) {

@@ -1,15 +1,19 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  deletePoolQuestion,
   fetchAllProfiles,
   fetchPoolFingerprintMap,
-  fetchQuestionPool,
+  fetchPoolQuestionById,
+  fetchPoolSummary,
+  fetchPoolUnitQuestions,
   importQuestionsToPool,
+  setPoolQuestionArchived,
   updatePoolQuestion,
   updateUserRole,
+  type PoolSummaryRow,
 } from '../services/adminService';
 import {
-  fetchAllQuestionReviews,
+  countQuestionReviews,
+  fetchReviewsForUnit,
   type AdminQuestionReviewRow,
 } from '../services/questionReviewService';
 import type { UserProfile, UserRole } from '../types/auth';
@@ -35,14 +39,33 @@ function cleanJsonText(raw: string): string {
   return fenced ? fenced[1].trim() : trimmed;
 }
 
+/** Bir ünite grubunun (sınıf × ders × ünite) benzersiz anahtarı */
+function groupKey(g: Pick<PoolSummaryRow, 'grade' | 'subject' | 'unit'>): string {
+  return JSON.stringify([g.grade, g.subject, g.unit]);
+}
+
+function gradeLabel(grade: number | null): string {
+  return grade == null ? 'Sınıfsız' : `${grade}. Sınıf`;
+}
+
+function unitLabel(unit: string | null): string {
+  return unit?.trim() ? unit : '(Ünitesi girilmemiş)';
+}
+
 export const AdminPanel: React.FC<AdminPanelProps> = ({
   currentUserId,
   onExamsChanged,
 }) => {
   const [activeTab, setActiveTab] = useState<AdminTab>('POOL');
+  // Havuzun tamamı indirilmez: sayılar özetten, sorular seçili üniteden gelir
+  const [summary, setSummary] = useState<PoolSummaryRow[]>([]);
+  const [selectedGroupKey, setSelectedGroupKey] = useState<string>('');
+  const [showArchived, setShowArchived] = useState<boolean>(false);
   const [pool, setPool] = useState<PoolQuestion[]>([]);
+  const [loadingUnit, setLoadingUnit] = useState<boolean>(false);
   const [profiles, setProfiles] = useState<UserProfile[]>([]);
   const [reviews, setReviews] = useState<AdminQuestionReviewRow[]>([]);
+  const [reviewTotal, setReviewTotal] = useState<number>(0);
   const [loading, setLoading] = useState<boolean>(true);
   const [feedback, setFeedback] = useState<{
     type: 'ok' | 'err';
@@ -73,14 +96,14 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const loadAllData = useCallback(async () => {
     setLoading(true);
     try {
-      const [poolData, profileData, reviewData] = await Promise.all([
-        fetchQuestionPool(),
+      const [summaryData, profileData, reviewCount] = await Promise.all([
+        fetchPoolSummary(),
         fetchAllProfiles(),
-        fetchAllQuestionReviews(),
+        countQuestionReviews(),
       ]);
-      setPool(poolData);
+      setSummary(summaryData);
       setProfiles(profileData);
-      setReviews(reviewData);
+      setReviewTotal(reviewCount);
     } catch (err) {
       const msg =
         err instanceof Error ? err.message : 'Admin verileri yüklenemedi.';
@@ -90,9 +113,57 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     }
   }, []);
 
+  const refreshSummary = useCallback(async () => {
+    try {
+      setSummary(await fetchPoolSummary());
+    } catch {
+      // Özet yenilenemese de liste çalışmaya devam etsin
+    }
+  }, []);
+
   useEffect(() => {
     loadAllData();
   }, [loadAllData]);
+
+  const selectedGroup = useMemo(
+    () => summary.find((g) => groupKey(g) === selectedGroupKey) ?? null,
+    [summary, selectedGroupKey]
+  );
+
+  // Seçili ünitenin sorularını ve incelemelerini çek
+  const loadUnit = useCallback(async () => {
+    // Ünite seçili değilken liste gösterilmez; eski listeyi temizlemeye gerek yok
+    if (!selectedGroupKey) return;
+    const [grade, subject, unit] = JSON.parse(selectedGroupKey) as [
+      number | null,
+      string,
+      string | null,
+    ];
+    setLoadingUnit(true);
+    try {
+      const [questions, unitReviews] = await Promise.all([
+        fetchPoolUnitQuestions({
+          grade,
+          subject,
+          unit,
+          includeArchived: showArchived,
+        }),
+        fetchReviewsForUnit({ grade, subject, unit }),
+      ]);
+      setPool(questions);
+      setReviews(unitReviews);
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : 'Ünite soruları yüklenemedi.';
+      setFeedback({ type: 'err', text: msg });
+    } finally {
+      setLoadingUnit(false);
+    }
+  }, [selectedGroupKey, showArchived]);
+
+  useEffect(() => {
+    void loadUnit();
+  }, [loadUnit]);
 
   // JSON ekleme açıldığında kopya kontrolü için havuz parmak izlerini çek
   useEffect(() => {
@@ -140,40 +211,78 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     (r) => r.isValid && !r.existingPoolId
   );
 
-  // Havuzdaki benzersiz sınıf ve dersler
+  // Özetten sınıf, ders ve ünite listeleri ile toplamlar
+  const totalActive = useMemo(
+    () => summary.reduce((sum, g) => sum + g.aktif, 0),
+    [summary]
+  );
+  const totalArchived = useMemo(
+    () => summary.reduce((sum, g) => sum + g.arsiv, 0),
+    [summary]
+  );
+
   const availableGrades = useMemo(() => {
-    const set = new Set<number>();
-    pool.forEach((q) => {
-      if (typeof q.grade === 'number') set.add(q.grade);
-    });
-    return Array.from(set).sort((a, b) => a - b);
-  }, [pool]);
+    const set = new Set<string>();
+    summary.forEach((g) => set.add(g.grade == null ? 'NULL' : String(g.grade)));
+    return Array.from(set).sort((a, b) =>
+      a === 'NULL' ? 1 : b === 'NULL' ? -1 : Number(a) - Number(b)
+    );
+  }, [summary]);
 
   const availableSubjects = useMemo(() => {
     const set = new Set<string>();
-    pool.forEach((q) => {
-      if (q.subject) set.add(q.subject);
+    summary.forEach((g) => {
+      if (g.subject) set.add(g.subject);
     });
     return Array.from(set).sort((a, b) => a.localeCompare(b, 'tr'));
-  }, [pool]);
+  }, [summary]);
+
+  const matchesGradeSubject = useCallback(
+    (g: PoolSummaryRow) => {
+      const gKey = g.grade == null ? 'NULL' : String(g.grade);
+      if (gradeFilter !== 'ALL' && gKey !== gradeFilter) return false;
+      if (subjectFilter !== 'ALL' && g.subject !== subjectFilter) return false;
+      return true;
+    },
+    [gradeFilter, subjectFilter]
+  );
+
+  // Filtreye uyan ünite grupları: ders → sınıf → ünite sırasında
+  const filteredGroups = useMemo(
+    () =>
+      summary
+        .filter(matchesGradeSubject)
+        .filter((g) => g.aktif > 0 || showArchived)
+        .sort(
+          (a, b) =>
+            a.subject.localeCompare(b.subject, 'tr') ||
+            (a.grade ?? 99) - (b.grade ?? 99) ||
+            (a.unit ?? '').localeCompare(b.unit ?? '', 'tr', { numeric: true })
+        ),
+    [summary, matchesGradeSubject, showArchived]
+  );
+
+  // Özet tablosu için ders toplamları
+  const subjectTotals = useMemo(() => {
+    const map = new Map<string, { aktif: number; arsiv: number }>();
+    filteredGroups.forEach((g) => {
+      const t = map.get(g.subject) ?? { aktif: 0, arsiv: 0 };
+      t.aktif += g.aktif;
+      t.arsiv += g.arsiv;
+      map.set(g.subject, t);
+    });
+    return map;
+  }, [filteredGroups]);
 
   const filteredPool = useMemo(() => {
     const term = searchTerm.trim().toLowerCase();
+    if (!term) return pool;
     return pool.filter((q) => {
-      if (gradeFilter !== 'ALL' && String(q.grade ?? '') !== gradeFilter) {
-        return false;
-      }
-      if (subjectFilter !== 'ALL' && q.subject !== subjectFilter) {
-        return false;
-      }
-      if (term) {
-        const hay =
-          `${q.outcome_code} ${q.outcome_title} ${q.question_text ?? ''} ${q.unit ?? ''}`.toLowerCase();
-        if (!hay.includes(term)) return false;
-      }
-      return true;
+      const hay =
+        `${q.id} ${q.outcome_code} ${q.outcome_title} ${q.question_text ?? ''}`.toLowerCase();
+      return hay.includes(term);
     });
-  }, [pool, gradeFilter, subjectFilter, searchTerm]);
+  }, [pool, searchTerm]);
 
   // Öğretmen adları ve soru bazlı değerlendirmeler
   const profileNameMap = useMemo(() => {
@@ -201,8 +310,15 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     setActiveTab(nextTab);
   };
 
-  const handleOpenQuestionFromReview = (questionId: string) => {
-    const found = pool.find((q) => q.id === questionId);
+  const handleOpenQuestionFromReview = async (questionId: string) => {
+    let found: PoolQuestion | null = pool.find((q) => q.id === questionId) ?? null;
+    if (!found) {
+      try {
+        found = await fetchPoolQuestionById(questionId);
+      } catch {
+        found = null;
+      }
+    }
     if (!found) {
       setFeedback({
         type: 'err',
@@ -258,7 +374,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           `${addedCount} soru Merkezi Soru Havuzuna eklendi.` +
           (notes.length > 0 ? ` Not: ${notes.join('; ')}.` : ''),
       });
-      await loadAllData();
+      await Promise.all([refreshSummary(), loadUnit()]);
     } catch (err) {
       const msg =
         err instanceof Error ? err.message : 'JSON havuza aktarılamadı.';
@@ -284,7 +400,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       );
       setEditingQuestion(null);
       setFeedback({ type: 'ok', text: 'Soru havuzda güncellendi.' });
-      await onExamsChanged();
+      await Promise.all([onExamsChanged(), refreshSummary()]);
     } catch (err) {
       const msg =
         err instanceof Error ? err.message : 'Soru güncellenemedi.';
@@ -294,20 +410,34 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     }
   };
 
-  const handleDeleteQuestion = async (id: string) => {
+  // Soru silinmez, arşivlenir: silme geçmiş sınavların sorularını ve öğrenci
+  // cevaplarını da (CASCADE) siler. Arşivdeki soru yeni sınavlara girmez.
+  const handleToggleArchive = async (q: PoolQuestion) => {
+    const archiving = !q.archived_at;
     if (
-      !window.confirm('Bu soruyu havuzdan kalıcı olarak silmek istiyor musun?')
+      archiving &&
+      !window.confirm(
+        'Bu soru arşivlensin mi? Yeni sınavlara ve incelemeye girmez; geçmiş sınavlarda kalır. İstediğin zaman arşivden çıkarabilirsin.'
+      )
     ) {
       return;
     }
     try {
       setHoveredQuestion(null);
-      await deletePoolQuestion(id);
-      setPool((prev) => prev.filter((q) => q.id !== id));
-      setFeedback({ type: 'ok', text: 'Soru havuzdan silindi.' });
-      await onExamsChanged();
+      const updated = await setPoolQuestionArchived(q.id, archiving);
+      setPool((prev) =>
+        archiving && !showArchived
+          ? prev.filter((item) => item.id !== q.id)
+          : prev.map((item) => (item.id === updated.id ? updated : item))
+      );
+      setFeedback({
+        type: 'ok',
+        text: archiving ? 'Soru arşivlendi.' : 'Soru arşivden çıkarıldı.',
+      });
+      await refreshSummary();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Soru silinemedi.';
+      const msg =
+        err instanceof Error ? err.message : 'Arşiv durumu değiştirilemedi.';
       setFeedback({ type: 'err', text: msg });
     }
   };
@@ -357,15 +487,20 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               Havuz Sorusu
             </span>
             <strong className="text-2xl font-black text-white">
-              {pool.length}
+              {totalActive.toLocaleString('tr-TR')}
             </strong>
+            {totalArchived > 0 && (
+              <span className="text-[10px] text-slate-400 font-semibold block">
+                + {totalArchived.toLocaleString('tr-TR')} arşivde
+              </span>
+            )}
           </div>
           <div className="bg-slate-800/80 border border-slate-700 rounded-xl px-4 py-3 text-center">
             <span className="text-[11px] text-slate-400 font-semibold block">
               İnceleme Kaydı
             </span>
             <strong className="text-2xl font-black text-indigo-300">
-              {reviews.length}
+              {reviewTotal.toLocaleString('tr-TR')}
             </strong>
           </div>
           <div className="bg-slate-800/80 border border-slate-700 rounded-xl px-4 py-3 text-center">
@@ -410,7 +545,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               : 'text-slate-600 hover:bg-slate-100'
           }`}
         >
-          1. Merkezi Soru Havuzu ({pool.length})
+          1. Merkezi Soru Havuzu ({totalActive.toLocaleString('tr-TR')})
         </button>
         <button
           type="button"
@@ -432,7 +567,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               : 'text-slate-600 hover:bg-slate-100'
           }`}
         >
-          3. İnceleme Takibi ({reviews.length})
+          3. İnceleme Takibi ({reviewTotal.toLocaleString('tr-TR')})
         </button>
       </div>
 
@@ -445,28 +580,28 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-2.5 flex-1">
-                <input
-                  type="text"
-                  placeholder="Kazanım kodu, ünite veya soru metni ara..."
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                  className="flex-1 min-w-[220px] rounded-xl border border-slate-300 px-3.5 py-2 text-xs font-medium text-slate-800 focus:border-indigo-500 focus:outline-none"
-                />
                 <select
                   value={gradeFilter}
-                  onChange={(e) => setGradeFilter(e.target.value)}
+                  onChange={(e) => {
+                    // Sınıf değişince seçili ünite filtre dışında kalabilir: özete dön
+                    setGradeFilter(e.target.value);
+                    setSelectedGroupKey('');
+                  }}
                   className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-700"
                 >
                   <option value="ALL">Tüm Sınıflar</option>
                   {availableGrades.map((g) => (
-                    <option key={g} value={String(g)}>
-                      {g}. Sınıf
+                    <option key={g} value={g}>
+                      {g === 'NULL' ? 'Sınıfsız' : `${g}. Sınıf`}
                     </option>
                   ))}
                 </select>
                 <select
                   value={subjectFilter}
-                  onChange={(e) => setSubjectFilter(e.target.value)}
+                  onChange={(e) => {
+                    setSubjectFilter(e.target.value);
+                    setSelectedGroupKey('');
+                  }}
                   className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-700"
                 >
                   <option value="ALL">Tüm Dersler</option>
@@ -476,6 +611,33 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     </option>
                   ))}
                 </select>
+                <select
+                  value={selectedGroupKey}
+                  onChange={(e) => {
+                    setSelectedGroupKey(e.target.value);
+                    setSearchTerm('');
+                    setEditingQuestion(null);
+                  }}
+                  className="flex-1 min-w-[220px] rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-700"
+                >
+                  <option value="">Ünite seç (özet tablosu)</option>
+                  {filteredGroups.map((g) => (
+                    <option key={groupKey(g)} value={groupKey(g)}>
+                      {subjectFilter === 'ALL' ? `${g.subject} • ` : ''}
+                      {gradeFilter === 'ALL' ? `${gradeLabel(g.grade)} • ` : ''}
+                      {unitLabel(g.unit)} ({g.aktif}
+                      {showArchived && g.arsiv > 0 ? ` + ${g.arsiv} arşiv` : ''})
+                    </option>
+                  ))}
+                </select>
+                <label className="flex items-center gap-1.5 text-xs font-bold text-slate-600 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={showArchived}
+                    onChange={(e) => setShowArchived(e.target.checked)}
+                  />
+                  Arşivi göster
+                </label>
               </div>
 
               <button
@@ -716,7 +878,140 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             </form>
           )}
 
+          {/* ÜNİTE SEÇİLMEDİYSE: DERS / SINIF / ÜNİTE ÖZET TABLOSU */}
+          {!selectedGroupKey && (
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+              <div className="px-5 py-3 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-extrabold text-slate-900">
+                  Havuz Özeti
+                </h3>
+                <span className="text-xs font-bold text-slate-500">
+                  Listelemek için bir üniteye tıkla
+                </span>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs text-left border-collapse">
+                  <thead>
+                    <tr className="bg-slate-100 text-slate-700">
+                      <th className="p-3 font-bold">Ders</th>
+                      <th className="p-3 font-bold">Sınıf</th>
+                      <th className="p-3 font-bold">Ünite / Tema</th>
+                      <th className="p-3 font-bold text-right">Aktif</th>
+                      <th className="p-3 font-bold text-right">Arşiv</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {Array.from(subjectTotals.entries()).map(
+                      ([subject, totals]) => (
+                        <React.Fragment key={subject}>
+                          <tr className="bg-indigo-50/60">
+                            <td
+                              colSpan={3}
+                              className="p-3 font-extrabold text-indigo-900"
+                            >
+                              {subject}
+                            </td>
+                            <td className="p-3 text-right font-black text-indigo-900">
+                              {totals.aktif.toLocaleString('tr-TR')}
+                            </td>
+                            <td className="p-3 text-right font-bold text-slate-500">
+                              {totals.arsiv > 0
+                                ? totals.arsiv.toLocaleString('tr-TR')
+                                : '—'}
+                            </td>
+                          </tr>
+                          {filteredGroups
+                            .filter((g) => g.subject === subject)
+                            .map((g) => (
+                              <tr
+                                key={groupKey(g)}
+                                onClick={() => setSelectedGroupKey(groupKey(g))}
+                                className="hover:bg-slate-50 cursor-pointer"
+                              >
+                                <td className="p-3" />
+                                <td className="p-3 font-semibold text-slate-600 whitespace-nowrap">
+                                  {gradeLabel(g.grade)}
+                                </td>
+                                <td className="p-3 font-semibold text-slate-800">
+                                  {unitLabel(g.unit)}
+                                </td>
+                                <td
+                                  className={`p-3 text-right font-bold ${
+                                    g.aktif >= 900
+                                      ? 'text-rose-700'
+                                      : 'text-slate-900'
+                                  }`}
+                                  title={
+                                    g.aktif >= 900
+                                      ? 'Ünite 1000 soru sınırına yaklaşıyor'
+                                      : undefined
+                                  }
+                                >
+                                  {g.aktif.toLocaleString('tr-TR')}
+                                </td>
+                                <td className="p-3 text-right text-slate-500">
+                                  {g.arsiv > 0 ? g.arsiv : '—'}
+                                </td>
+                              </tr>
+                            ))}
+                        </React.Fragment>
+                      )
+                    )}
+                    {filteredGroups.length === 0 && (
+                      <tr>
+                        <td
+                          colSpan={5}
+                          className="p-6 text-center text-slate-500"
+                        >
+                          Filtreye uyan havuz sorusu yok.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* SEÇİLİ ÜNİTENİN BAŞLIĞI VE ARAMA */}
+          {selectedGroup && (
+            <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={() => setSelectedGroupKey('')}
+                className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
+              >
+                ← Özet
+              </button>
+              <div className="min-w-0">
+                <p className="text-sm font-extrabold text-slate-900 truncate">
+                  {unitLabel(selectedGroup.unit)}
+                </p>
+                <p className="text-[11px] font-semibold text-slate-500">
+                  {selectedGroup.subject} • {gradeLabel(selectedGroup.grade)} •{' '}
+                  {selectedGroup.aktif} aktif
+                  {selectedGroup.arsiv > 0
+                    ? ` • ${selectedGroup.arsiv} arşivde`
+                    : ''}
+                </p>
+              </div>
+              <input
+                type="text"
+                placeholder="Bu ünitede ara: kazanım kodu, soru metni, kimlik..."
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                className="flex-1 min-w-[220px] rounded-xl border border-slate-300 px-3.5 py-2 text-xs font-medium text-slate-800 focus:border-indigo-500 focus:outline-none"
+              />
+            </div>
+          )}
+
           {/* HAVUZ LİSTESİ (FARE İLE ÜSTÜNE GELİNCE HAYALET ÖĞRENCİ ÖNİZLEMESİ AÇILIR) */}
+          {selectedGroupKey && loadingUnit && (
+            <div className="bg-white p-8 rounded-2xl border border-slate-200 text-center text-sm font-bold text-slate-500">
+              Ünite soruları yükleniyor...
+            </div>
+          )}
+          {selectedGroupKey && !loadingUnit && (
           <div className="space-y-3">
             {filteredPool.map((q) => {
               const qReviews = reviewsByQuestion.get(q.id) ?? [];
@@ -741,10 +1036,19 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   key={q.id}
                   onMouseEnter={() => setHoveredQuestion(q)}
                   onMouseLeave={() => setHoveredQuestion(null)}
-                  className="bg-white p-5 rounded-2xl border border-slate-200 hover:border-indigo-300 hover:shadow-sm transition-all shadow-xs space-y-3"
+                  className={`p-5 rounded-2xl border hover:border-indigo-300 hover:shadow-sm transition-all shadow-xs space-y-3 ${
+                    q.archived_at
+                      ? 'bg-slate-50 border-dashed border-slate-300 opacity-75'
+                      : 'bg-white border-slate-200'
+                  }`}
                 >
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="flex flex-wrap items-center gap-2">
+                      {q.archived_at && (
+                        <span className="px-2.5 py-0.5 rounded-md bg-slate-700 text-white text-xs font-bold">
+                          Arşivde
+                        </span>
+                      )}
                       <span className="px-2.5 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-100 font-mono text-xs font-bold">
                         {q.outcome_code}
                       </span>
@@ -799,10 +1103,14 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                       </button>
                       <button
                         type="button"
-                        onClick={() => handleDeleteQuestion(q.id)}
-                        className="px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold cursor-pointer"
+                        onClick={() => handleToggleArchive(q)}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
+                          q.archived_at
+                            ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700'
+                            : 'bg-rose-50 hover:bg-rose-100 text-rose-700'
+                        }`}
                       >
-                        Sil
+                        {q.archived_at ? 'Arşivden Çıkar' : 'Arşivle'}
                       </button>
                     </div>
                   </div>
@@ -850,6 +1158,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               </div>
             )}
           </div>
+          )}
 
           {/* HAYALET ÖĞRENCİ ÖNİZLEME PENCERESİ */}
           {hoveredQuestion && !editingQuestion && (

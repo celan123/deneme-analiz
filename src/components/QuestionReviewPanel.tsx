@@ -6,6 +6,7 @@ import {
   updateReviewerSubject,
   type ReviewablePoolQuestion,
   type ReviewDecision,
+  type ReviewQueueUnit,
 } from '../services/questionReviewService';
 import type { UserProfile } from '../types/auth';
 import type { ValidOption } from '../types/exam';
@@ -50,8 +51,11 @@ export const QuestionReviewPanel: React.FC<QuestionReviewPanelProps> = ({
     profile?.subject ?? ''
   );
   const [poolSubjects, setPoolSubjects] = useState<string[]>([]);
+  // Sorular veritabanından 100'lük partiler hâlinde gelir (ders binlerce soru olsa da)
   const [questions, setQuestions] = useState<ReviewablePoolQuestion[]>([]);
   const [reviewedTotal, setReviewedTotal] = useState<number>(0);
+  const [remainingTotal, setRemainingTotal] = useState<number>(0);
+  const [units, setUnits] = useState<ReviewQueueUnit[]>([]);
   const [unitFilter, setUnitFilter] = useState<string>('ALL');
   const [currentIdx, setCurrentIdx] = useState<number>(0);
 
@@ -85,51 +89,54 @@ export const QuestionReviewPanel: React.FC<QuestionReviewPanelProps> = ({
       .catch(() => setPoolSubjects(DEFAULT_SUBJECTS));
   }, []);
 
-  const loadQueue = useCallback(
-    async (subject: string) => {
-      if (!subject) {
-        setLoading(false);
-        return;
-      }
-      setLoading(true);
-      setError(null);
-      try {
-        const res = await fetchUnreviewedQuestions(userId, subject);
-        setQuestions(res.questions);
-        setReviewedTotal(res.reviewedCount);
-        setCurrentIdx(0);
-        setUnitFilter('ALL');
-      } catch (err) {
-        setError(
-          err instanceof Error ? err.message : 'Sorular yüklenemedi.'
-        );
-      } finally {
-        setLoading(false);
-      }
-    },
-    [userId]
-  );
+  const loadQueue = useCallback(async (subject: string, unit: string) => {
+    if (!subject) {
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await fetchUnreviewedQuestions(
+        subject,
+        unit === 'ALL' ? null : unit
+      );
+      setQuestions(res.questions);
+      setReviewedTotal(res.reviewedCount);
+      setRemainingTotal(res.remainingTotal);
+      setUnits(res.units);
+      setCurrentIdx(0);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Sorular yüklenemedi.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
     if (selectedSubject) {
-      void loadQueue(selectedSubject);
+      void loadQueue(selectedSubject, unitFilter);
     } else {
       setLoading(false);
     }
-  }, [selectedSubject, loadQueue]);
+  }, [selectedSubject, unitFilter, loadQueue]);
 
-  const availableUnits = useMemo(() => {
-    const set = new Set<string>();
-    questions.forEach((q) => {
-      if (q.unit?.trim()) set.add(q.unit.trim());
-    });
-    return Array.from(set).sort((a, b) => a.localeCompare(b, 'tr'));
-  }, [questions]);
+  const availableUnits = useMemo(
+    () =>
+      [...units].sort((a, b) =>
+        a.unit.localeCompare(b.unit, 'tr', { numeric: true })
+      ),
+    [units]
+  );
 
-  const filteredQuestions = useMemo(() => {
-    if (unitFilter === 'ALL') return questions;
-    return questions.filter((q) => (q.unit?.trim() || '') === unitFilter);
-  }, [questions, unitFilter]);
+  // Seçili filtrede (tüm üniteler ya da tek ünite) kalan soru sayısı
+  const remainingInFilter =
+    unitFilter === 'ALL'
+      ? remainingTotal
+      : (units.find((u) => u.unit === unitFilter)?.kalan ?? 0);
+
+  // Sunucu partiyi zaten seçili üniteye göre süzüyor
+  const filteredQuestions = questions;
 
   const currentQuestion = filteredQuestions[currentIdx] ?? null;
 
@@ -167,6 +174,7 @@ export const QuestionReviewPanel: React.FC<QuestionReviewPanelProps> = ({
   };
 
   const handleSelectSubject = async (subject: string) => {
+    setUnitFilter('ALL');
     setSelectedSubject(subject);
     try {
       await updateReviewerSubject(userId, subject);
@@ -193,13 +201,28 @@ export const QuestionReviewPanel: React.FC<QuestionReviewPanelProps> = ({
       });
 
       const votedId = currentQuestion.id;
+      const votedUnit = currentQuestion.unit?.trim() || '';
+      const batchEmptied = filteredQuestions.length <= 1;
+      const remainingAfter = remainingInFilter - 1;
+
       setQuestions((prev) => prev.filter((q) => q.id !== votedId));
       setReviewedTotal((c) => c + 1);
+      setRemainingTotal((c) => Math.max(0, c - 1));
+      setUnits((prev) =>
+        prev
+          .map((u) => (u.unit === votedUnit ? { ...u, kalan: u.kalan - 1 } : u))
+          .filter((u) => u.kalan > 0)
+      );
       setNote('');
       setShowSolution(false);
       setCurrentIdx((idx) =>
         idx >= filteredQuestions.length - 1 ? 0 : idx
       );
+
+      // Parti bitti ama bu filtrede soru kaldıysa sıradaki partiyi getir
+      if (batchEmptied && remainingAfter > 0) {
+        void loadQueue(selectedSubject, unitFilter);
+      }
 
       setToast(
         decision === 'APPROVE'
@@ -336,18 +359,25 @@ export const QuestionReviewPanel: React.FC<QuestionReviewPanelProps> = ({
             className="flex-1 min-w-[180px] rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-800"
           >
             <option value="ALL">
-              Tüm Temalar / Üniteler ({questions.length} soru)
+              Tüm Temalar / Üniteler ({remainingTotal} soru)
             </option>
             {availableUnits.map((u) => (
-              <option key={u} value={u}>
-                {u}
+              <option key={u.unit} value={u.unit}>
+                {u.unit || '(Ünitesi girilmemiş)'} ({u.kalan})
               </option>
             ))}
+            {/* Seçili ünite bitince listeden düşse de seçim görünür kalsın */}
+            {unitFilter !== 'ALL' &&
+              !availableUnits.some((u) => u.unit === unitFilter) && (
+                <option value={unitFilter}>
+                  {unitFilter || '(Ünitesi girilmemiş)'} (0)
+                </option>
+              )}
           </select>
 
           {filteredQuestions.length > 0 && (
             <span className="px-3 py-1.5 rounded-xl bg-indigo-50 text-indigo-700 text-xs font-black shrink-0">
-              {currentIdx + 1} / {filteredQuestions.length}
+              {currentIdx + 1} / {remainingInFilter}
             </span>
           )}
         </div>
@@ -384,7 +414,7 @@ export const QuestionReviewPanel: React.FC<QuestionReviewPanelProps> = ({
             </p>
             <button
               type="button"
-              onClick={() => loadQueue(selectedSubject)}
+              onClick={() => loadQueue(selectedSubject, unitFilter)}
               className="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold cursor-pointer"
             >
               Yenile

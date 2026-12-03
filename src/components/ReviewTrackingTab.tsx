@@ -101,16 +101,17 @@ export const ReviewTrackingTab: React.FC<ReviewTrackingTabProps> = ({
       return;
     }
 
-    const [reviewsRes, profilesRes, questionsRes] = await Promise.all([
+    // Soru bilgisi incelemeyle birlikte (ilişki üzerinden) gelir: havuzun
+    // tamamını çekmek 1000 satır sınırında eksik kalıyordu.
+    const [reviewsRes, profilesRes] = await Promise.all([
       supabase
         .from('question_reviews')
         .select(
-          'id, question_id, reviewer_id, decision, note, created_at, updated_at, duration_seconds'
+          'id, question_id, reviewer_id, decision, note, created_at, updated_at, duration_seconds, question:question_pool(id, subject, question_text)'
         )
         .order('created_at', { ascending: false })
         .limit(500),
       supabase.from('profiles').select('id, full_name, subject'),
-      supabase.from('question_pool').select('id, subject, question_text'),
     ]);
 
     if (reviewsRes.error) {
@@ -123,29 +124,20 @@ export const ReviewTrackingTab: React.FC<ReviewTrackingTabProps> = ({
       setLoading(false);
       return;
     }
-    if (questionsRes.error) {
-      setError(questionsRes.error.message);
-      setLoading(false);
-      return;
-    }
-
     const profileMap = new Map<string, ProfileLite>();
     ((profilesRes.data as ProfileLite[]) || []).forEach((p) => {
       profileMap.set(p.id, p);
     });
 
-    const questionMap = new Map<string, QuestionLite>();
-    ((questionsRes.data as QuestionLite[]) || []).forEach((q) => {
-      questionMap.set(q.id, q);
-    });
-
-    const merged: ReviewRow[] = ((reviewsRes.data as RawReviewRow[]) || []).map(
-      (r) => ({
-        ...r,
-        reviewer: profileMap.get(r.reviewer_id) ?? null,
-        question: questionMap.get(r.question_id) ?? null,
-      })
-    );
+    const merged: ReviewRow[] = (
+      (reviewsRes.data as unknown as (RawReviewRow & {
+        question?: QuestionLite | null;
+      })[]) || []
+    ).map((r) => ({
+      ...r,
+      reviewer: profileMap.get(r.reviewer_id) ?? null,
+      question: r.question ?? null,
+    }));
 
     setReviews(merged);
     setLoading(false);

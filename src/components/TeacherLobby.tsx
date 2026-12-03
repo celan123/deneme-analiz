@@ -2,8 +2,10 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { supabase } from '../lib/supabase';
 import {
   createExamFromPoolSelection,
-  fetchQuestionPool,
+  fetchWizardOutcomeSummary,
+  pickWizardQuestionIds,
   updateExamSettings,
+  type WizardOutcomeRow,
 } from '../services/adminService';
 import {
   createClassroom,
@@ -25,7 +27,6 @@ import {
 } from '../utils/examSchedule';
 import {
   CurriculumTimelineSelector,
-  type PoolQuestionWithWeek,
   type SubjectCurriculumSelection,
 } from './CurriculumTimelineSelector';
 import { ExamAttendanceDrawer } from './ExamAttendanceDrawer';
@@ -45,10 +46,6 @@ interface TeacherLobbyProps {
 
 type TeacherTab = 'EXAMS' | 'CLASSROOMS';
 type ExamPresetMode = 'CUSTOM' | 'SINGLE_SUBJECT' | 'LGS' | 'YKS';
-
-type PoolQuestionExtended = PoolQuestionWithWeek & {
-  grade?: number | null;
-};
 
 interface TeacherInviteRow {
   id: string;
@@ -84,15 +81,6 @@ const YKS_SUBJECT_QUOTAS: Record<string, number> = {
   Matematik: 40,
   'Fen Bilimleri': 20,
 };
-
-function shuffleArray<T>(items: T[]): T[] {
-  const copy = [...items];
-  for (let i = copy.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [copy[i], copy[j]] = [copy[j], copy[i]];
-  }
-  return copy;
-}
 
 function getAssignedClassIds(ex: Exam): string[] {
   if (ex.assigned_classroom_ids && ex.assigned_classroom_ids.length > 0) {
@@ -174,7 +162,8 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
 
   // "+ Yeni Sınav Hazırla" çekmecesi
   const [showCreator, setShowCreator] = useState<boolean>(false);
-  const [pool, setPool] = useState<PoolQuestionExtended[]>([]);
+  // Havuz indirilmez: seçili sınıflar için kazanım özeti (veritabanında sayılır)
+  const [outcomeSummary, setOutcomeSummary] = useState<WizardOutcomeRow[]>([]);
   const [loadingPool, setLoadingPool] = useState<boolean>(false);
   const today = new Date().toISOString().slice(0, 10);
   const [wizTitle, setWizTitle] = useState<string>('');
@@ -250,18 +239,30 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
       .catch(() => setMyReviewCount(0));
   }, [showCreator, teacherId]);
 
+  // Seçili sınıf seviyeleri değiştikçe kazanım özetini yeniden al
+  const wizLevelsKey = wizLevels.join(',');
   useEffect(() => {
-    if (!showCreator || pool.length > 0) return;
+    if (!showCreator) return;
+    let cancelled = false;
+    const grades = wizLevelsKey ? wizLevelsKey.split(',').map(Number) : [];
     setLoadingPool(true);
-    fetchQuestionPool()
-      .then((data) => setPool(data as PoolQuestionExtended[]))
+    fetchWizardOutcomeSummary(grades)
+      .then((data) => {
+        if (!cancelled) setOutcomeSummary(data);
+      })
       .catch((err) => {
+        if (cancelled) return;
         const msg =
           err instanceof Error ? err.message : 'Soru havuzu yüklenemedi.';
         setFeedback({ type: 'err', text: msg });
       })
-      .finally(() => setLoadingPool(false));
-  }, [showCreator, pool.length]);
+      .finally(() => {
+        if (!cancelled) setLoadingPool(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [showCreator, wizLevelsKey]);
 
   const roomNameMap = useMemo(() => {
     const map = new Map<string, ClassroomWithDetails>();
@@ -296,19 +297,14 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
     );
   }, [classrooms, wizLevels]);
 
-  // Seviyeye göre filtrelenmiş soru havuzu
-  const filteredPoolForWizard = useMemo(() => {
-    if (wizLevels.length === 0) return pool;
-    return pool.filter((q) => q.grade == null || wizLevels.includes(q.grade));
-  }, [pool, wizLevels]);
-
+  // Özet zaten seçili sınıf seviyelerine göre veritabanında süzülüp geliyor
   const availableSubjects = useMemo(() => {
     const set = new Set<string>();
-    filteredPoolForWizard.forEach((q) => {
-      if (q.subject) set.add(q.subject);
+    outcomeSummary.forEach((o) => {
+      if (o.subject) set.add(o.subject);
     });
     return Array.from(set).sort((a, b) => a.localeCompare(b, 'tr'));
-  }, [filteredPoolForWizard]);
+  }, [outcomeSummary]);
 
   // Tek ders modunda varsayılan dersi seç
   useEffect(() => {
@@ -628,28 +624,22 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
     try {
       const selectedIds: string[] = [];
 
+      // Sorular veritabanında rastgele seçilir: ders kaç bin soru olursa olsun
+      // havuz istemciye indirilmez, 1000 satır sınırına takılmaz.
       for (const subject of visibleSubjectsForWizard) {
         const sel = wizSubjectSelections[subject];
         if (!sel || sel.questionCount <= 0) continue;
 
-        const eligible = filteredPoolForWizard.filter((q) => {
-          if (q.subject !== subject) return false;
-          if (sel.excludedOutcomeCodes.includes(q.outcome_code)) return false;
-          if (!sel.allTopics) {
-            const week =
-              typeof q.curriculum_week === 'number' && q.curriculum_week >= 1
-                ? q.curriculum_week
-                : 1;
-            if (week < wizStartWeek || week > wizEndWeek) return false;
-          }
-          return true;
+        const picked = await pickWizardQuestionIds({
+          subject,
+          count: sel.questionCount,
+          grades: wizLevels,
+          startWeek: wizStartWeek,
+          endWeek: wizEndWeek,
+          allTopics: sel.allTopics,
+          excludedOutcomeCodes: sel.excludedOutcomeCodes,
         });
-
-        const picked = shuffleArray(eligible).slice(
-          0,
-          Math.min(sel.questionCount, eligible.length)
-        );
-        selectedIds.push(...picked.map((q) => q.id));
+        selectedIds.push(...picked);
       }
 
       if (selectedIds.length === 0) {
@@ -952,7 +942,7 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
               </p>
             ) : (
               <CurriculumTimelineSelector
-                pool={filteredPoolForWizard}
+                outcomes={outcomeSummary}
                 startWeek={wizStartWeek}
                 endWeek={wizEndWeek}
                 onRangeChange={(nextStart, nextEnd) => {
