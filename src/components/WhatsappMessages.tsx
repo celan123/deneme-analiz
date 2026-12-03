@@ -85,7 +85,7 @@ export const WhatsappMessages: React.FC = () => {
 
   const dogrula = (e: React.FormEvent) => {
     e.preventDefault();
-    const beklenen = a + b;
+    const beklenen = 2 * (a + b) + 1;
     if (parseInt(cevap, 10) === beklenen) {
       setGateHata('');
       setGecildi(true);
