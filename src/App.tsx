@@ -1,6 +1,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { AdminPanel } from './components/AdminPanel';
+import { WhatsappMessages } from './components/WhatsappMessages';
 import { AuthScreen } from './components/AuthScreen';
 import { ExamAnalyticsDashboard } from './components/ExamAnalyticsDashboard';
 import { ExamImportView } from './components/ExamImportView';
@@ -32,7 +33,8 @@ type ViewMode =
   | 'STUDENT_EXAM'
   | 'SAVED_REPORT'
   | 'IMPORT'
-  | 'ADMIN';
+  | 'ADMIN'
+  | 'WHATSAPP';
 
 interface NavHistoryState {
   armaNav: true;
@@ -161,6 +163,7 @@ function App() {
     } else if (profile?.role === 'admin' || profile?.role === 'teacher') {
       setViewMode((prev) =>
         prev === 'ADMIN' ||
+        prev === 'WHATSAPP' ||
         prev === 'ANALYTICS' ||
         prev === 'STUDENT_LOBBY' ||
         prev === 'STUDENT_EXAM' ||
@@ -507,6 +510,21 @@ const isTeacherOnly = profile?.role === 'teacher';
                     Admin Paneli
                   </button>
                 )}
+                {isAdmin && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      navigateTo('WHATSAPP', { isPreviewMode: false })
+                    }
+                    className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                      viewMode === 'WHATSAPP'
+                        ? 'bg-slate-900 text-emerald-300 shadow-xs'
+                        : 'text-slate-700 hover:bg-slate-200'
+                    }`}
+                  >
+                    WhatsApp
+                  </button>
+                )}
 
                 <button
                   type="button"
@@ -580,6 +598,8 @@ const isTeacherOnly = profile?.role === 'teacher';
             loadExamsAndDataset(focusId ?? activeExamId)
           }
         />
+      ) : isAdmin && viewMode === 'WHATSAPP' ? (
+        <WhatsappMessages />
       ) : isStaff && viewMode === 'IMPORT' ? (
         <ExamImportView
           isLiveDb={isLiveDb}
