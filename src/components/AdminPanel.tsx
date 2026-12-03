@@ -262,17 +262,66 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     [summary, matchesGradeSubject, showArchived]
   );
 
-  // Özet tablosu için ders toplamları
-  const subjectTotals = useMemo(() => {
-    const map = new Map<string, { aktif: number; arsiv: number }>();
+  // Özet tablosu ağacı: ders → sınıf → ünite (toplamlarıyla)
+  const summaryTree = useMemo(() => {
+    type GradeNode = {
+      key: string;
+      grade: number | null;
+      aktif: number;
+      arsiv: number;
+      units: PoolSummaryRow[];
+    };
+    type SubjectNode = {
+      subject: string;
+      aktif: number;
+      arsiv: number;
+      grades: GradeNode[];
+    };
+    const subjects: SubjectNode[] = [];
+    // filteredGroups zaten ders → sınıf → ünite sırasında
     filteredGroups.forEach((g) => {
-      const t = map.get(g.subject) ?? { aktif: 0, arsiv: 0 };
-      t.aktif += g.aktif;
-      t.arsiv += g.arsiv;
-      map.set(g.subject, t);
+      let s = subjects[subjects.length - 1];
+      if (!s || s.subject !== g.subject) {
+        s = { subject: g.subject, aktif: 0, arsiv: 0, grades: [] };
+        subjects.push(s);
+      }
+      let gr = s.grades[s.grades.length - 1];
+      if (!gr || gr.grade !== g.grade) {
+        gr = {
+          key: JSON.stringify([g.subject, g.grade]),
+          grade: g.grade,
+          aktif: 0,
+          arsiv: 0,
+          units: [],
+        };
+        s.grades.push(gr);
+      }
+      gr.units.push(g);
+      gr.aktif += g.aktif;
+      gr.arsiv += g.arsiv;
+      s.aktif += g.aktif;
+      s.arsiv += g.arsiv;
     });
-    return map;
+    return subjects;
   }, [filteredGroups]);
+
+  // Açık olan sınıf satırları (varsayılan: hepsi kapalı)
+  const [openGrades, setOpenGrades] = useState<Set<string>>(() => new Set());
+  const allGradeKeys = useMemo(
+    () => summaryTree.flatMap((s) => s.grades.map((g) => g.key)),
+    [summaryTree]
+  );
+  const allGradesOpen =
+    allGradeKeys.length > 0 && allGradeKeys.every((k) => openGrades.has(k));
+
+  const toggleGrade = (key: string) => {
+    setOpenGrades((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
 
   const filteredPool = useMemo(() => {
     const term = searchTerm.trim().toLowerCase();
@@ -885,82 +934,120 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 <h3 className="text-sm font-extrabold text-slate-900">
                   Havuz Özeti
                 </h3>
-                <span className="text-xs font-bold text-slate-500">
-                  Listelemek için bir üniteye tıkla
-                </span>
+                <div className="flex items-center gap-3">
+                  <span className="text-xs font-bold text-slate-500">
+                    Sınıfa tıkla, üniteleri aç; üniteye tıkla, soruları listele
+                  </span>
+                  {allGradeKeys.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setOpenGrades(
+                          allGradesOpen ? new Set() : new Set(allGradeKeys)
+                        )
+                      }
+                      className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold cursor-pointer"
+                    >
+                      {allGradesOpen ? 'Tümünü kapat' : 'Tümünü aç'}
+                    </button>
+                  )}
+                </div>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-xs text-left border-collapse">
                   <thead>
                     <tr className="bg-slate-100 text-slate-700">
-                      <th className="p-3 font-bold">Ders</th>
-                      <th className="p-3 font-bold">Sınıf</th>
-                      <th className="p-3 font-bold">Ünite / Tema</th>
+                      <th className="p-3 font-bold">Ders / Sınıf / Ünite</th>
                       <th className="p-3 font-bold text-right">Aktif</th>
                       <th className="p-3 font-bold text-right">Arşiv</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {Array.from(subjectTotals.entries()).map(
-                      ([subject, totals]) => (
-                        <React.Fragment key={subject}>
-                          <tr className="bg-indigo-50/60">
-                            <td
-                              colSpan={3}
-                              className="p-3 font-extrabold text-indigo-900"
-                            >
-                              {subject}
-                            </td>
-                            <td className="p-3 text-right font-black text-indigo-900">
-                              {totals.aktif.toLocaleString('tr-TR')}
-                            </td>
-                            <td className="p-3 text-right font-bold text-slate-500">
-                              {totals.arsiv > 0
-                                ? totals.arsiv.toLocaleString('tr-TR')
-                                : '—'}
-                            </td>
-                          </tr>
-                          {filteredGroups
-                            .filter((g) => g.subject === subject)
-                            .map((g) => (
+                    {summaryTree.map((s) => (
+                      <React.Fragment key={s.subject}>
+                        {/* DERS SATIRI */}
+                        <tr className="bg-indigo-50/70">
+                          <td className="p-3 font-extrabold text-indigo-900">
+                            {s.subject}
+                          </td>
+                          <td className="p-3 text-right font-black text-indigo-900">
+                            {s.aktif.toLocaleString('tr-TR')}
+                          </td>
+                          <td className="p-3 text-right font-bold text-slate-500">
+                            {s.arsiv > 0 ? s.arsiv.toLocaleString('tr-TR') : '—'}
+                          </td>
+                        </tr>
+
+                        {s.grades.map((gr) => {
+                          const isOpen = openGrades.has(gr.key);
+                          return (
+                            <React.Fragment key={gr.key}>
+                              {/* SINIF SATIRI (AÇILIR) */}
                               <tr
-                                key={groupKey(g)}
-                                onClick={() => setSelectedGroupKey(groupKey(g))}
-                                className="hover:bg-slate-50 cursor-pointer"
+                                onClick={() => toggleGrade(gr.key)}
+                                className="bg-white hover:bg-slate-50 cursor-pointer select-none"
+                                aria-expanded={isOpen}
                               >
-                                <td className="p-3" />
-                                <td className="p-3 font-semibold text-slate-600 whitespace-nowrap">
-                                  {gradeLabel(g.grade)}
+                                <td className="p-3 pl-6 font-bold text-slate-800">
+                                  <span className="inline-block w-4 text-slate-400">
+                                    {isOpen ? '▾' : '▸'}
+                                  </span>
+                                  {gradeLabel(gr.grade)}
+                                  <span className="ml-2 text-[11px] font-semibold text-slate-400">
+                                    {gr.units.length} ünite
+                                  </span>
                                 </td>
-                                <td className="p-3 font-semibold text-slate-800">
-                                  {unitLabel(g.unit)}
+                                <td className="p-3 text-right font-extrabold text-slate-900">
+                                  {gr.aktif.toLocaleString('tr-TR')}
                                 </td>
-                                <td
-                                  className={`p-3 text-right font-bold ${
-                                    g.aktif >= 900
-                                      ? 'text-rose-700'
-                                      : 'text-slate-900'
-                                  }`}
-                                  title={
-                                    g.aktif >= 900
-                                      ? 'Ünite 1000 soru sınırına yaklaşıyor'
-                                      : undefined
-                                  }
-                                >
-                                  {g.aktif.toLocaleString('tr-TR')}
-                                </td>
-                                <td className="p-3 text-right text-slate-500">
-                                  {g.arsiv > 0 ? g.arsiv : '—'}
+                                <td className="p-3 text-right font-semibold text-slate-500">
+                                  {gr.arsiv > 0
+                                    ? gr.arsiv.toLocaleString('tr-TR')
+                                    : '—'}
                                 </td>
                               </tr>
-                            ))}
-                        </React.Fragment>
-                      )
-                    )}
+
+                              {/* ÜNİTE SATIRLARI */}
+                              {isOpen &&
+                                gr.units.map((g) => (
+                                  <tr
+                                    key={groupKey(g)}
+                                    onClick={() =>
+                                      setSelectedGroupKey(groupKey(g))
+                                    }
+                                    className="bg-slate-50/60 hover:bg-indigo-50 cursor-pointer"
+                                  >
+                                    <td className="p-2.5 pl-14 font-semibold text-slate-700">
+                                      {unitLabel(g.unit)}
+                                    </td>
+                                    <td
+                                      className={`p-2.5 text-right font-bold ${
+                                        g.aktif >= 900
+                                          ? 'text-rose-700'
+                                          : 'text-slate-800'
+                                      }`}
+                                      title={
+                                        g.aktif >= 900
+                                          ? 'Ünite 1000 soru sınırına yaklaşıyor'
+                                          : undefined
+                                      }
+                                    >
+                                      {g.aktif.toLocaleString('tr-TR')}
+                                    </td>
+                                    <td className="p-2.5 text-right text-slate-500">
+                                      {g.arsiv > 0 ? g.arsiv : '—'}
+                                    </td>
+                                  </tr>
+                                ))}
+                            </React.Fragment>
+                          );
+                        })}
+                      </React.Fragment>
+                    ))}
                     {filteredGroups.length === 0 && (
                       <tr>
                         <td
-                          colSpan={5}
+                          colSpan={3}
                           className="p-6 text-center text-slate-500"
                         >
                           Filtreye uyan havuz sorusu yok.
