@@ -953,109 +953,120 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   )}
                 </div>
               </div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-xs text-left border-collapse">
-                  <thead>
-                    <tr className="bg-slate-100 text-slate-700">
-                      <th className="p-3 font-bold">Ders / Sınıf / Ünite</th>
-                      <th className="p-3 font-bold text-right">Aktif</th>
-                      <th className="p-3 font-bold text-right">Arşiv</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {summaryTree.map((s) => (
-                      <React.Fragment key={s.subject}>
-                        {/* DERS SATIRI */}
-                        <tr className="bg-indigo-50/70">
-                          <td className="p-3 font-extrabold text-indigo-900">
-                            {s.subject}
-                          </td>
-                          <td className="p-3 text-right font-black text-indigo-900">
-                            {s.aktif.toLocaleString('tr-TR')}
-                          </td>
-                          <td className="p-3 text-right font-bold text-slate-500">
-                            {s.arsiv > 0 ? s.arsiv.toLocaleString('tr-TR') : '—'}
-                          </td>
-                        </tr>
+              <div className="p-4 space-y-5">
+                {summaryTree.map((s) => (
+                  <section key={s.subject}>
+                    {/* DERS BAŞLIĞI */}
+                    <div className="flex items-baseline justify-between gap-3 mb-2 px-1">
+                      <h4 className="text-sm font-extrabold text-indigo-900">
+                        {s.subject}
+                      </h4>
+                      <span className="text-[11px] font-bold text-slate-500">
+                        <span className="text-indigo-900 font-black">
+                          {s.aktif.toLocaleString('tr-TR')}
+                        </span>{' '}
+                        aktif
+                        {s.arsiv > 0 && (
+                          <> · {s.arsiv.toLocaleString('tr-TR')} arşiv</>
+                        )}
+                      </span>
+                    </div>
 
-                        {s.grades.map((gr) => {
-                          const isOpen = openGrades.has(gr.key);
-                          return (
-                            <React.Fragment key={gr.key}>
-                              {/* SINIF SATIRI (AÇILIR) */}
-                              <tr
-                                onClick={() => toggleGrade(gr.key)}
-                                className="bg-white hover:bg-slate-50 cursor-pointer select-none"
-                                aria-expanded={isOpen}
-                              >
-                                <td className="p-3 pl-6 font-bold text-slate-800">
-                                  <span className="inline-block w-4 text-slate-400">
-                                    {isOpen ? '▾' : '▸'}
-                                  </span>
+                    {/* SINIF KARTLARI (YAN YANA, AÇILIR) */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 items-start">
+                      {s.grades.map((gr) => {
+                        const isOpen = openGrades.has(gr.key);
+                        return (
+                          <div
+                            key={gr.key}
+                            className={`rounded-xl border bg-white overflow-hidden transition-shadow ${
+                              isOpen
+                                ? 'border-indigo-300 shadow-sm'
+                                : 'border-slate-200 hover:border-indigo-200'
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => toggleGrade(gr.key)}
+                              aria-expanded={isOpen}
+                              className="w-full text-left px-4 py-3 flex items-center gap-3 cursor-pointer select-none hover:bg-slate-50"
+                            >
+                              <span className="text-slate-400 text-xs w-3">
+                                {isOpen ? '▾' : '▸'}
+                              </span>
+                              <span className="flex-1 min-w-0">
+                                <span className="block text-sm font-extrabold text-slate-900">
                                   {gradeLabel(gr.grade)}
-                                  <span className="ml-2 text-[11px] font-semibold text-slate-400">
-                                    {gr.units.length} ünite
-                                  </span>
-                                </td>
-                                <td className="p-3 text-right font-extrabold text-slate-900">
+                                </span>
+                                <span className="block text-[11px] font-semibold text-slate-400">
+                                  {gr.units.length} ünite
+                                </span>
+                              </span>
+                              <span className="text-right">
+                                <span className="block text-lg leading-none font-black text-slate-900">
                                   {gr.aktif.toLocaleString('tr-TR')}
-                                </td>
-                                <td className="p-3 text-right font-semibold text-slate-500">
+                                </span>
+                                <span className="block text-[10px] font-semibold text-slate-400 mt-0.5">
                                   {gr.arsiv > 0
-                                    ? gr.arsiv.toLocaleString('tr-TR')
-                                    : '—'}
-                                </td>
-                              </tr>
+                                    ? `${gr.arsiv.toLocaleString('tr-TR')} arşiv`
+                                    : 'aktif'}
+                                </span>
+                              </span>
+                            </button>
 
-                              {/* ÜNİTE SATIRLARI */}
-                              {isOpen &&
-                                gr.units.map((g) => (
-                                  <tr
-                                    key={groupKey(g)}
-                                    onClick={() =>
-                                      setSelectedGroupKey(groupKey(g))
-                                    }
-                                    className="bg-slate-50/60 hover:bg-indigo-50 cursor-pointer"
-                                  >
-                                    <td className="p-2.5 pl-14 font-semibold text-slate-700">
-                                      {unitLabel(g.unit)}
-                                    </td>
-                                    <td
-                                      className={`p-2.5 text-right font-bold ${
-                                        g.aktif >= 900
-                                          ? 'text-rose-700'
-                                          : 'text-slate-800'
-                                      }`}
-                                      title={
-                                        g.aktif >= 900
-                                          ? 'Ünite 1000 soru sınırına yaklaşıyor'
-                                          : undefined
+                            {/* ÜNİTELER */}
+                            {isOpen && (
+                              <ul className="border-t border-slate-100 divide-y divide-slate-100 bg-slate-50/60">
+                                {gr.units.map((g) => (
+                                  <li key={groupKey(g)}>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setSelectedGroupKey(groupKey(g))
                                       }
+                                      className="w-full text-left px-4 py-2 flex items-center gap-2 text-xs hover:bg-indigo-50 cursor-pointer"
                                     >
-                                      {g.aktif.toLocaleString('tr-TR')}
-                                    </td>
-                                    <td className="p-2.5 text-right text-slate-500">
-                                      {g.arsiv > 0 ? g.arsiv : '—'}
-                                    </td>
-                                  </tr>
+                                      <span className="flex-1 min-w-0 font-semibold text-slate-700">
+                                        {unitLabel(g.unit)}
+                                      </span>
+                                      <span
+                                        className={`font-bold tabular-nums ${
+                                          g.aktif >= 900
+                                            ? 'text-rose-700'
+                                            : 'text-slate-800'
+                                        }`}
+                                        title={
+                                          g.aktif >= 900
+                                            ? 'Ünite 1000 soru sınırına yaklaşıyor'
+                                            : undefined
+                                        }
+                                      >
+                                        {g.aktif.toLocaleString('tr-TR')}
+                                      </span>
+                                      {g.arsiv > 0 && (
+                                        <span
+                                          className="text-[10px] font-semibold text-slate-400 tabular-nums"
+                                          title="Arşiv"
+                                        >
+                                          +{g.arsiv}
+                                        </span>
+                                      )}
+                                    </button>
+                                  </li>
                                 ))}
-                            </React.Fragment>
-                          );
-                        })}
-                      </React.Fragment>
-                    ))}
-                    {filteredGroups.length === 0 && (
-                      <tr>
-                        <td
-                          colSpan={3}
-                          className="p-6 text-center text-slate-500"
-                        >
-                          Filtreye uyan havuz sorusu yok.
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
+                              </ul>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </section>
+                ))}
+                {filteredGroups.length === 0 && (
+                  <p className="p-6 text-center text-xs text-slate-500">
+                    Filtreye uyan havuz sorusu yok.
+                  </p>
+                )}
               </div>
             </div>
           )}
