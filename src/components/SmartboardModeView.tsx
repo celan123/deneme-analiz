@@ -7,6 +7,7 @@ import {
 } from './QuestionDrawingArea';
 import { SvgPreview } from './SvgPreview';
 import { OptionContent } from './OptionContent';
+import { OptionsLayout } from './OptionsLayout';
 import { KokluMetin } from './KokluMetin';
 
 interface SmartboardModeViewProps {
@@ -312,8 +313,11 @@ export const SmartboardModeView: React.FC<SmartboardModeViewProps> = ({
                   </div>
 
                   {/* ŞIKLAR VE CEVAP DAĞILIMI (ÜZERİNE ÇİZİLEBİLİR / ELENEBİLİR) */}
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
-                    {availableOptions.map((opt) => {
+                  <OptionsLayout
+                    className="pt-1"
+                    gap={12}
+                    options={availableOptions}
+                    renderOption={(opt) => {
                       const isCorrect = opt === currentQ.correct_option;
                       const isTopDistractor =
                         revealAnswer &&
@@ -327,7 +331,6 @@ export const SmartboardModeView: React.FC<SmartboardModeViewProps> = ({
 
                       return (
                         <div
-                          key={opt}
                           className={`p-4 rounded-2xl border-2 transition-all space-y-2 ${
                             revealAnswer && isCorrect
                               ? 'border-emerald-500 bg-emerald-50/80 shadow-sm'
@@ -385,8 +388,8 @@ export const SmartboardModeView: React.FC<SmartboardModeViewProps> = ({
                           )}
                         </div>
                       );
-                    })}
-                  </div>
+                    }}
+                  />
 
                   {/* ÇÖZÜM AÇIKLAMASI */}
                   {revealAnswer && currentQ.solution_text && (

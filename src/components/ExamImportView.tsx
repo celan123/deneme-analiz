@@ -6,6 +6,7 @@ import { validateAgentQuestions } from '../utils/questionValidator';
 import { ImportValidationReport } from './ImportValidationReport';
 import { SvgPreview } from './SvgPreview';
 import { OptionContent } from './OptionContent';
+import { OptionsLayout } from './OptionsLayout';
 import { KokluMetin } from './KokluMetin';
 
 interface ExamImportViewProps {
@@ -345,13 +346,13 @@ export const ExamImportView: React.FC<ExamImportViewProps> = ({
                   <KokluMetin text={q.soruMetni} />
                 </p>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  {OPTION_KEYS.filter((k) => q.secenekler?.[k]).map((k) => {
+                <OptionsLayout
+                  options={OPTION_KEYS.filter((k) => q.secenekler?.[k])}
+                  renderOption={(k) => {
                     const isCorrect =
                       q.dogruCevap.trim().toUpperCase() === k;
                     return (
                       <div
-                        key={k}
                         className={`p-3 rounded-xl border text-xs flex items-start gap-2.5 ${
                           isCorrect
                             ? 'bg-emerald-50 border-emerald-300 text-emerald-950 font-bold'
@@ -370,8 +371,8 @@ export const ExamImportView: React.FC<ExamImportViewProps> = ({
                         <span><OptionContent value={q.secenekler[k]} fallback="—" /></span>
                       </div>
                     );
-                  })}
-                </div>
+                  }}
+                />
               </div>
             );
           })}

@@ -13,6 +13,7 @@ import type { ValidOption } from '../types/exam';
 import { FormattedQuestionText } from './FormattedQuestionText';
 import { SvgPreview } from './SvgPreview';
 import { OptionContent } from './OptionContent';
+import { OptionsLayout } from './OptionsLayout';
 import { Gul, GulKarsilama } from './GulKarsilama';
 import { KokluMetin } from './KokluMetin';
 
@@ -468,13 +469,15 @@ export const QuestionReviewPanel: React.FC<QuestionReviewPanelProps> = ({
                 className="text-sm sm:text-base font-semibold text-slate-900 leading-relaxed"
               />
 
-              <div className="space-y-2 pt-1">
-                {availableOptions.map((opt) => {
+              <OptionsLayout
+                className="pt-1"
+                gap={8}
+                options={availableOptions}
+                renderOption={(opt) => {
                   const isCorrect =
                     showSolution && currentQuestion.correct_option === opt;
                   return (
                     <div
-                      key={opt}
                       className={`p-3 rounded-xl border flex items-center gap-3 ${
                         isCorrect
                           ? 'border-emerald-500 bg-emerald-50/70'
@@ -495,8 +498,8 @@ export const QuestionReviewPanel: React.FC<QuestionReviewPanelProps> = ({
                       </span>
                     </div>
                   );
-                })}
-              </div>
+                }}
+              />
 
               {/* AÇILIR DOĞRU CEVAP VE ÇÖZÜM */}
               <div className="pt-2 border-t border-slate-100">

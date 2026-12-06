@@ -29,6 +29,7 @@ import {
 import { StudentPostExamReport } from './StudentPostExamReport';
 import { SvgPreview } from './SvgPreview';
 import { OptionContent } from './OptionContent';
+import { OptionsLayout } from './OptionsLayout';
 
 interface StudentExamViewProps {
   exam: Exam;
@@ -1030,14 +1031,15 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
               </div>
             </QuestionDrawingArea>
 
-            <div className="space-y-2.5 pt-1">
-              {availableOptions.map((opt) => {
+            <OptionsLayout
+              className="pt-1"
+              options={availableOptions}
+              renderOption={(opt) => {
                 const isSelected = selectedAnswers[currentQuestion.id] === opt;
                 const optionValue = currentQuestion.options?.[opt];
 
                 return (
                   <button
-                    key={opt}
                     type="button"
                     onClick={() => handleSelectOption(currentQuestion.id, opt)}
                     className={`w-full text-left p-4 rounded-xl border-2 flex items-center gap-3.5 transition-all cursor-pointer ${
@@ -1060,8 +1062,8 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
                     </span>
                   </button>
                 );
-              })}
-            </div>
+              }}
+            />
 
             <div className="flex items-center justify-between pt-4 border-t border-slate-100">
               <button
