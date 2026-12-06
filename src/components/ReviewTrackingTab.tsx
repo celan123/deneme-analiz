@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { supabase } from '../lib/supabase';
+import { KokluMetin } from './KokluMetin';
 
 interface RawReviewRow {
   id: string;
@@ -392,7 +393,7 @@ export const ReviewTrackingTab: React.FC<ReviewTrackingTabProps> = ({
                       {r.question_id}
                     </div>
                     <div className="text-xs text-slate-500 truncate max-w-xs">
-                      {r.question?.subject} — {r.question?.question_text}
+                      {r.question?.subject} — <KokluMetin text={r.question?.question_text} />
                     </div>
                   </td>
                   <td className="p-3 whitespace-nowrap">

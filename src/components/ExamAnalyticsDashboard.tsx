@@ -14,6 +14,7 @@ import {
 import { StudentReportCard } from './StudentReportCard';
 import { SvgPreview } from './SvgPreview';
 import { TelemetryPanel } from './TelemetryPanel';
+import { KokluMetin } from './KokluMetin';
 
 interface ExamAnalyticsDashboardProps {
   dataset: ExamDataset;
@@ -755,7 +756,7 @@ export const ExamAnalyticsDashboard: React.FC<ExamAnalyticsDashboardProps> = ({
                       <SvgPreview svgCode={questionObj.svg_code} />
                       {questionObj.question_text && (
                         <p className="text-slate-800 font-medium leading-relaxed whitespace-pre-line">
-                          {questionObj.question_text}
+                          <KokluMetin text={questionObj.question_text} />
                         </p>
                       )}
                       {questionObj.solution && (
@@ -763,7 +764,7 @@ export const ExamAnalyticsDashboard: React.FC<ExamAnalyticsDashboardProps> = ({
                           <span className="font-extrabold block mb-1">
                             Çözüm:
                           </span>
-                          {questionObj.solution}
+                          <KokluMetin text={questionObj.solution} />
                         </div>
                       )}
                     </div>

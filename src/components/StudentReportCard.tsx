@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import type { ExamDataset, OptionChoice } from '../types/exam';
 import { SvgPreview } from './SvgPreview';
+import { KokluMetin } from './KokluMetin';
 
 interface StudentReportCardProps {
   dataset: ExamDataset;
@@ -326,7 +327,7 @@ export const StudentReportCard: React.FC<StudentReportCardProps> = ({
                         <span className="font-extrabold block mb-1">
                           Doğru Çözüm:
                         </span>
-                        {item.solution}
+                        <KokluMetin text={item.solution} />
                       </div>
                     </div>
                   </details>

@@ -23,6 +23,7 @@ import { ImportValidationReport } from './ImportValidationReport';
 import { QuestionHoverPreview } from './QuestionHoverPreview';
 import { ReviewTrackingTab } from './ReviewTrackingTab';
 import { SvgPreview } from './SvgPreview';
+import { KokluMetin } from './KokluMetin';
 
 interface AdminPanelProps {
   currentUserId?: string;
@@ -1217,7 +1218,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     {q.outcome_title}
                   </p>
                   <p className="text-sm font-medium text-slate-900 line-clamp-2">
-                    {q.question_text}
+                    <KokluMetin text={q.question_text} />
                   </p>
 
                   {reviewNotes.length > 0 && (

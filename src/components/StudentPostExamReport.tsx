@@ -6,6 +6,7 @@ import type {
 } from '../types/exam';
 import { calculateShadowRanking } from '../utils/shadowRanking';
 import { SvgPreview } from './SvgPreview';
+import { KokluMetin } from './KokluMetin';
 
 interface StudentPostExamReportProps {
   dataset: ExamDataset;
@@ -534,7 +535,7 @@ export const StudentPostExamReport: React.FC<StudentPostExamReportProps> = ({
                       <SvgPreview svgCode={item.question.svg_code} />
                       {item.question.question_text && (
                         <p className="text-slate-700 font-medium leading-relaxed whitespace-pre-line">
-                          {item.question.question_text}
+                          <KokluMetin text={item.question.question_text} />
                         </p>
                       )}
                       {item.question.solution ? (
@@ -542,7 +543,7 @@ export const StudentPostExamReport: React.FC<StudentPostExamReportProps> = ({
                           <span className="font-extrabold block mb-1">
                             Adım Adım Çözüm:
                           </span>
-                          {item.question.solution}
+                          <KokluMetin text={item.question.solution} />
                         </div>
                       ) : (
                         <p className="text-slate-400 italic">

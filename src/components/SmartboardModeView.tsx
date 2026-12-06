@@ -7,6 +7,7 @@ import {
 } from './QuestionDrawingArea';
 import { SvgPreview } from './SvgPreview';
 import { OptionContent } from './OptionContent';
+import { KokluMetin } from './KokluMetin';
 
 interface SmartboardModeViewProps {
   payload: SmartboardPayload;
@@ -307,7 +308,7 @@ export const SmartboardModeView: React.FC<SmartboardModeViewProps> = ({
                     key={currentQ.id}
                     className="text-lg sm:text-xl font-semibold text-slate-900 leading-relaxed whitespace-pre-line"
                   >
-                    {currentQ.question_text}
+                    <KokluMetin text={currentQ.question_text} />
                   </div>
 
                   {/* ŞIKLAR VE CEVAP DAĞILIMI (ÜZERİNE ÇİZİLEBİLİR / ELENEBİLİR) */}

@@ -1,4 +1,5 @@
 import React from 'react';
+import { kokleriGoster } from '../utils/kokleriGoster';
 
 interface FormattedQuestionTextProps {
   text: string;
@@ -33,7 +34,7 @@ function renderInlineFormatting(
       );
     }
 
-    return <React.Fragment key={key}>{part}</React.Fragment>;
+    return <React.Fragment key={key}>{kokleriGoster(part, key)}</React.Fragment>;
   });
 }
 

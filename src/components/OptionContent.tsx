@@ -1,5 +1,6 @@
 import React, { useMemo } from 'react';
 import { normalizeAndSanitizeSvg } from './SvgPreview';
+import { kokleriGoster } from '../utils/kokleriGoster';
 
 /** Şık değeri bir SVG çizimi mi? (ör. Ay evresi çizimi olan görsel şıklar) */
 export function isSvgOption(value: unknown): value is string {
@@ -32,5 +33,5 @@ export const OptionContent: React.FC<OptionContentProps> = ({ value, fallback })
   }
 
   const text = value == null || value === '' ? fallback : String(value);
-  return <>{text}</>;
+  return <>{kokleriGoster(text)}</>;
 };

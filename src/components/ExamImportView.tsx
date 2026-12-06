@@ -6,6 +6,7 @@ import { validateAgentQuestions } from '../utils/questionValidator';
 import { ImportValidationReport } from './ImportValidationReport';
 import { SvgPreview } from './SvgPreview';
 import { OptionContent } from './OptionContent';
+import { KokluMetin } from './KokluMetin';
 
 interface ExamImportViewProps {
   isLiveDb: boolean;
@@ -341,7 +342,7 @@ export const ExamImportView: React.FC<ExamImportViewProps> = ({
                   </ul>
                 )}
                 <p className="text-sm font-semibold text-slate-900 leading-relaxed whitespace-pre-line">
-                  {q.soruMetni}
+                  <KokluMetin text={q.soruMetni} />
                 </p>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">

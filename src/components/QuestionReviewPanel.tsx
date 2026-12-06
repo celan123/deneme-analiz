@@ -14,6 +14,7 @@ import { FormattedQuestionText } from './FormattedQuestionText';
 import { SvgPreview } from './SvgPreview';
 import { OptionContent } from './OptionContent';
 import { Gul, GulKarsilama } from './GulKarsilama';
+import { KokluMetin } from './KokluMetin';
 
 /** Gül karşılamasının ilk girişte en az kalacağı süre */
 const GUL_MIN_MS = 2200;
@@ -516,7 +517,7 @@ export const QuestionReviewPanel: React.FC<QuestionReviewPanelProps> = ({
                     </p>
                     {currentQuestion.solution && (
                       <p className="leading-relaxed">
-                        {currentQuestion.solution}
+                        <KokluMetin text={currentQuestion.solution} />
                       </p>
                     )}
                   </div>
