@@ -42,10 +42,24 @@ export async function updateReviewerSubject(
 }
 
 export interface ReviewQueueUnit {
+  /** Sınıf; sınıfı girilmemiş sorular için null */
+  grade: number | null;
   /** Ünite adı; ünitesi boş sorular için '' */
   unit: string;
   kalan: number;
 }
+
+/**
+ * İnceleme süzgeci.
+ * grade: null = tüm sınıflar, 0 = sınıfı girilmemiş sorular.
+ * unit:  null = tüm üniteler, '' = ünitesi boş sorular.
+ */
+export interface ReviewFilter {
+  grade: number | null;
+  unit: string | null;
+}
+
+export const ALL_REVIEW_FILTER: ReviewFilter = { grade: null, unit: null };
 
 export interface ReviewQueue {
   /** Sıradaki parti (en az oy almıştan başlayarak) */
@@ -62,17 +76,17 @@ export const REVIEW_BATCH_SIZE = 100;
 /**
  * Oturumdaki öğretmenin bu derste henüz oylamadığı soruları partiler hâlinde getirir.
  * Seçim veritabanında yapılır (incelenecek_sorular); ders 1000 soruyu aşsa da eksik okumaz.
- * unit: null = tüm üniteler, '' = ünitesi boş sorular.
  */
 export async function fetchUnreviewedQuestions(
   subject: string,
-  unit: string | null = null
+  filter: ReviewFilter = ALL_REVIEW_FILTER
 ): Promise<ReviewQueue> {
   if (!supabase) throw new Error('Supabase bağlantısı hazır değil.');
 
   const { data, error } = await supabase.rpc('incelenecek_sorular', {
     p_subject: subject,
-    p_unit: unit,
+    p_grade: filter.grade,
+    p_unit: filter.unit,
     p_limit: REVIEW_BATCH_SIZE,
   });
   if (error) throw error;
@@ -81,15 +95,65 @@ export async function fetchUnreviewedQuestions(
     sorular?: ReviewablePoolQuestion[];
     incelenen_sayisi?: number;
     kalan_toplam?: number;
-    uniteler?: ReviewQueueUnit[];
+    uniteler?: Partial<ReviewQueueUnit>[];
   };
 
   return {
     questions: res.sorular ?? [],
     reviewedCount: res.incelenen_sayisi ?? 0,
     remainingTotal: res.kalan_toplam ?? 0,
-    units: res.uniteler ?? [],
+    units: (res.uniteler ?? []).map((u) => ({
+      grade: u.grade ?? null,
+      unit: u.unit ?? '',
+      kalan: u.kalan ?? 0,
+    })),
   };
+}
+
+/** Öğretmenin daha önce karar verdiği bir soru */
+export interface ReviewedEntry {
+  question: ReviewablePoolQuestion;
+  decision: ReviewDecision;
+  note: string;
+  durationSeconds: number;
+}
+
+export const REVIEW_HISTORY_SIZE = 50;
+
+/**
+ * Öğretmenin bu derste (süzgece uyan) son oyladığı soruları eskiden yeniye döndürür;
+ * panel bunlara geri dönüp kararı değiştirtir.
+ */
+export async function fetchMyReviewedQuestions(
+  subject: string,
+  filter: ReviewFilter = ALL_REVIEW_FILTER
+): Promise<ReviewedEntry[]> {
+  if (!supabase) throw new Error('Supabase bağlantısı hazır değil.');
+
+  const { data, error } = await supabase.rpc('incelediklerim', {
+    p_subject: subject,
+    p_grade: filter.grade,
+    p_unit: filter.unit,
+    p_limit: REVIEW_HISTORY_SIZE,
+  });
+  if (error) throw error;
+
+  const rows = (data ?? []) as {
+    soru: ReviewablePoolQuestion;
+    karar: ReviewDecision;
+    not: string | null;
+    sure: number | null;
+  }[];
+
+  // Sunucu en yeniden başlar; geri dönüş sırası için eskiden yeniye çevir
+  return rows
+    .map((r) => ({
+      question: r.soru,
+      decision: r.karar,
+      note: r.not ?? '',
+      durationSeconds: r.sure ?? 0,
+    }))
+    .reverse();
 }
 
 export async function submitQuestionReview(params: {
