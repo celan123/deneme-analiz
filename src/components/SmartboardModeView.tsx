@@ -8,7 +8,7 @@ import {
 import { SvgPreview } from './SvgPreview';
 import { OptionContent } from './OptionContent';
 import { OptionsLayout } from './OptionsLayout';
-import { KokluMetin } from './KokluMetin';
+import { FormattedQuestionText } from './FormattedQuestionText';
 
 interface SmartboardModeViewProps {
   payload: SmartboardPayload;
@@ -305,12 +305,11 @@ export const SmartboardModeView: React.FC<SmartboardModeViewProps> = ({
                   )}
 
                   {/* SORU KÖKÜ */}
-                  <div
+                  <FormattedQuestionText
                     key={currentQ.id}
-                    className="text-lg sm:text-xl font-semibold text-slate-900 leading-relaxed whitespace-pre-line"
-                  >
-                    <KokluMetin text={currentQ.question_text} />
-                  </div>
+                    text={currentQ.question_text ?? ''}
+                    className="text-lg sm:text-xl font-semibold text-slate-900 leading-relaxed"
+                  />
 
                   {/* ŞIKLAR VE CEVAP DAĞILIMI (ÜZERİNE ÇİZİLEBİLİR / ELENEBİLİR) */}
                   <OptionsLayout

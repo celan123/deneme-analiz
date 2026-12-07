@@ -1,5 +1,5 @@
 import React from 'react';
-import { kokleriGoster } from '../utils/kokleriGoster';
+import { metniBicimle } from '../utils/metniBicimle';
 
 /**
  * Karekök gösterimi (ders kitabı biçimi): kök işareti ile üst çizgi birleşik çizilir ve
@@ -33,8 +33,11 @@ export const KokIfadesi: React.FC<{ ic: string }> = ({ ic }) => (
   </span>
 );
 
-/** Düz metin alanları (çözüm, soru metni önizlemesi) için: içindeki kökleri ders kitabı biçiminde gösterir. */
+/**
+ * Düz metin alanları (çözüm, soru metni önizlemesi) için: `**kalın**` ve `<u>altı çizili</u>`
+ * etiketlerini işler, kökleri ders kitabı biçiminde gösterir. Satır içi çalışır (sarmalayıcı eklemez).
+ */
 export const KokluMetin: React.FC<{ text: unknown }> = ({ text }) => {
   if (text == null) return null;
-  return <>{kokleriGoster(String(text))}</>;
+  return <>{metniBicimle(String(text))}</>;
 };
