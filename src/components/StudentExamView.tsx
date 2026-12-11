@@ -74,6 +74,21 @@ function kisaDersAdi(subject: string | null | undefined): string {
   return KISA_DERS_ADLARI[ad] ?? ad;
 }
 
+type Bolum = 'Sözel' | 'Sayısal';
+
+/** LGS oturumları: Matematik ve Fen sayısal, diğer dersler sözel. */
+const SAYISAL_DERSLER = new Set(['Matematik', 'Fen Bilimleri']);
+
+function dersBolumu(subject: string): Bolum {
+  return SAYISAL_DERSLER.has(subject.trim()) ? 'Sayısal' : 'Sözel';
+}
+
+interface PaletGrubu {
+  subject: string;
+  /** no: sorunun kendi dersindeki sırası (1'den başlar). */
+  items: { q: Question; idx: number; no: number }[];
+}
+
 function buildDraftKey(
   examId: string,
   userId: string | undefined,
@@ -148,18 +163,45 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
     [questions]
   );
 
-  // Soru paleti: ardışık aynı dersteki sorular tek blokta toplanır
-  // (LGS kitapçığındaki gibi Türkçe, Sosyal/İnkılap, Din, İngilizce, Matematik, Fen).
+  // Soru paleti: ardışık aynı dersteki sorular tek blokta toplanır ve her
+  // derste numara 1'den başlar (LGS kitapçığındaki gibi). Bloklar da ardışık
+  // olarak Sözel (Türkçe, Sosyal/İnkılap, Din, İngilizce) ve Sayısal
+  // (Matematik, Fen) bölümlerine ayrılır.
   const paletteGroups = useMemo(() => {
-    const groups: { subject: string; items: { q: Question; idx: number }[] }[] = [];
+    const groups: PaletGrubu[] = [];
     sortedQuestions.forEach((q, idx) => {
       const subject = q.subject?.trim() || 'Genel';
       const last = groups[groups.length - 1];
-      if (last && last.subject === subject) last.items.push({ q, idx });
-      else groups.push({ subject, items: [{ q, idx }] });
+      if (last && last.subject === subject) {
+        last.items.push({ q, idx, no: last.items.length + 1 });
+      } else {
+        groups.push({ subject, items: [{ q, idx, no: 1 }] });
+      }
     });
     return groups;
   }, [sortedQuestions]);
+
+  const paletteSections = useMemo(() => {
+    const sections: { bolum: Bolum; groups: PaletGrubu[] }[] = [];
+    paletteGroups.forEach((group) => {
+      const bolum = dersBolumu(group.subject);
+      const last = sections[sections.length - 1];
+      if (last && last.bolum === bolum) last.groups.push(group);
+      else sections.push({ bolum, groups: [group] });
+    });
+    return sections;
+  }, [paletteGroups]);
+
+  // Soru başlığı için: sorunun kendi dersindeki sırası ve dersin soru sayısı.
+  const dersIciKonum = useMemo(() => {
+    const konum = new Map<number, { no: number; toplam: number }>();
+    paletteGroups.forEach((group) =>
+      group.items.forEach(({ idx, no }) =>
+        konum.set(idx, { no, toplam: group.items.length })
+      )
+    );
+    return konum;
+  }, [paletteGroups]);
 
   const allowGuests = exam.allow_guests ?? true;
   const isLockedMode = Boolean(lockedParticipationType);
@@ -994,8 +1036,17 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
               <div className="flex flex-wrap items-center gap-2.5">
                 <span className="px-3 py-1 rounded-lg bg-indigo-600 text-white text-xs font-black">
-                  Soru {currentQuestion.question_number} /{' '}
-                  {sortedQuestions.length}
+                  {paletteGroups.length > 1 && dersIciKonum.has(currentIdx) ? (
+                    <>
+                      Soru {dersIciKonum.get(currentIdx)!.no} /{' '}
+                      {dersIciKonum.get(currentIdx)!.toplam}
+                    </>
+                  ) : (
+                    <>
+                      Soru {currentQuestion.question_number} /{' '}
+                      {sortedQuestions.length}
+                    </>
+                  )}
                 </span>
                 {paletteGroups.length > 1 && (
                   <span
@@ -1148,67 +1199,97 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
               </span>
             </div>
 
-            <div className="space-y-4 lg:max-h-[calc(100vh-15rem)] lg:overflow-y-auto lg:pr-1">
-              {paletteGroups.map((group) => {
-                const groupAnswered = group.items.filter(
+            <div className="space-y-5 lg:max-h-[calc(100vh-15rem)] lg:overflow-y-auto lg:pr-1">
+              {paletteSections.map((section) => {
+                const sectionItems = section.groups.flatMap((g) => g.items);
+                const sectionAnswered = sectionItems.filter(
                   ({ q }) => selectedAnswers[q.id]
                 ).length;
-                const groupHasCurrent = group.items.some(
-                  ({ idx }) => idx === currentIdx
-                );
 
                 return (
-                  <section key={`${group.subject}-${group.items[0].idx}`}>
-                    {paletteGroups.length > 1 && (
+                  <div
+                    key={`${section.bolum}-${sectionItems[0].idx}`}
+                    className="space-y-4"
+                  >
+                    {paletteSections.length > 1 && (
                       <div
-                        className={`flex items-center justify-between gap-2 mb-2 pb-1 border-b ${
-                          groupHasCurrent
-                            ? 'border-indigo-200'
-                            : 'border-slate-100'
+                        className={`flex items-center justify-between px-3 py-1.5 rounded-lg text-white ${
+                          section.bolum === 'Sözel'
+                            ? 'bg-indigo-600'
+                            : 'bg-teal-600'
                         }`}
                       >
-                        <h3
-                          title={group.subject}
-                          className={`text-[11px] font-extrabold truncate ${
-                            groupHasCurrent
-                              ? 'text-indigo-700'
-                              : 'text-slate-600'
-                          }`}
-                        >
-                          {kisaDersAdi(group.subject)}
-                        </h3>
-                        <span className="shrink-0 text-[10px] font-bold text-slate-400">
-                          {groupAnswered}/{group.items.length}
+                        <span className="text-[11px] font-black uppercase tracking-wider">
+                          {section.bolum} Bölüm
+                        </span>
+                        <span className="text-[10px] font-bold opacity-90">
+                          {sectionAnswered}/{sectionItems.length}
                         </span>
                       </div>
                     )}
-                    <div className="grid grid-cols-5 gap-2">
-                      {group.items.map(({ q, idx }) => {
-                        const isCurrent = idx === currentIdx;
-                        const isAnswered = Boolean(selectedAnswers[q.id]);
-                        const flagged = flaggedIds.has(q.id);
+                    {section.groups.map((group) => {
+                      const groupAnswered = group.items.filter(
+                        ({ q }) => selectedAnswers[q.id]
+                      ).length;
+                      const groupHasCurrent = group.items.some(
+                        ({ idx }) => idx === currentIdx
+                      );
 
-                        return (
-                          <button
-                            key={q.id}
-                            type="button"
-                            onClick={() => setCurrentIdx(idx)}
-                            className={`h-9 rounded-lg text-xs font-black transition-all cursor-pointer border ${
-                              isCurrent
-                                ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
-                                : flagged
-                                  ? 'bg-amber-50 text-amber-800 border-amber-300'
-                                  : isAnswered
-                                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                                    : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
-                            }`}
-                          >
-                            {q.question_number}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </section>
+                      return (
+                        <section key={`${group.subject}-${group.items[0].idx}`}>
+                          {paletteGroups.length > 1 && (
+                            <div
+                              className={`flex items-center justify-between gap-2 mb-2 pb-1 border-b ${
+                                groupHasCurrent
+                                  ? 'border-indigo-200'
+                                  : 'border-slate-100'
+                              }`}
+                            >
+                              <h3
+                                title={group.subject}
+                                className={`text-[11px] font-extrabold truncate ${
+                                  groupHasCurrent
+                                    ? 'text-indigo-700'
+                                    : 'text-slate-600'
+                                }`}
+                              >
+                                {kisaDersAdi(group.subject)}
+                              </h3>
+                              <span className="shrink-0 text-[10px] font-bold text-slate-400">
+                                {groupAnswered}/{group.items.length}
+                              </span>
+                            </div>
+                          )}
+                          <div className="grid grid-cols-5 gap-2">
+                            {group.items.map(({ q, idx, no }) => {
+                              const isCurrent = idx === currentIdx;
+                              const isAnswered = Boolean(selectedAnswers[q.id]);
+                              const flagged = flaggedIds.has(q.id);
+
+                              return (
+                                <button
+                                  key={q.id}
+                                  type="button"
+                                  onClick={() => setCurrentIdx(idx)}
+                                  className={`h-9 rounded-lg text-xs font-black transition-all cursor-pointer border ${
+                                    isCurrent
+                                      ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
+                                      : flagged
+                                        ? 'bg-amber-50 text-amber-800 border-amber-300'
+                                        : isAnswered
+                                          ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                          : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                                  }`}
+                                >
+                                  {paletteGroups.length > 1 ? no : q.question_number}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </section>
+                      );
+                    })}
+                  </div>
                 );
               })}
             </div>
