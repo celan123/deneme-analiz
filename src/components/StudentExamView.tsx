@@ -63,6 +63,17 @@ interface ExamDraftSnapshot {
 
 const DRAFT_MAX_AGE_MS = 24 * 60 * 60 * 1000; // 24 saat
 
+/** Palet başlığına sığması için uzun ders adlarını kısaltır. */
+const KISA_DERS_ADLARI: Record<string, string> = {
+  'T.C. İnkılap Tarihi ve Atatürkçülük': 'İnkılap Tarihi',
+  'Din Kültürü ve Ahlak Bilgisi': 'Din Kültürü',
+};
+
+function kisaDersAdi(subject: string | null | undefined): string {
+  const ad = subject?.trim() || 'Genel';
+  return KISA_DERS_ADLARI[ad] ?? ad;
+}
+
 function buildDraftKey(
   examId: string,
   userId: string | undefined,
@@ -136,6 +147,19 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
     () => [...questions].sort((a, b) => a.question_number - b.question_number),
     [questions]
   );
+
+  // Soru paleti: ardışık aynı dersteki sorular tek blokta toplanır
+  // (LGS kitapçığındaki gibi Türkçe, Sosyal/İnkılap, Din, İngilizce, Matematik, Fen).
+  const paletteGroups = useMemo(() => {
+    const groups: { subject: string; items: { q: Question; idx: number }[] }[] = [];
+    sortedQuestions.forEach((q, idx) => {
+      const subject = q.subject?.trim() || 'Genel';
+      const last = groups[groups.length - 1];
+      if (last && last.subject === subject) last.items.push({ q, idx });
+      else groups.push({ subject, items: [{ q, idx }] });
+    });
+    return groups;
+  }, [sortedQuestions]);
 
   const allowGuests = exam.allow_guests ?? true;
   const isLockedMode = Boolean(lockedParticipationType);
@@ -973,6 +997,14 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
                   Soru {currentQuestion.question_number} /{' '}
                   {sortedQuestions.length}
                 </span>
+                {paletteGroups.length > 1 && (
+                  <span
+                    title={currentQuestion.subject}
+                    className="px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-100 text-xs font-extrabold"
+                  >
+                    {kisaDersAdi(currentQuestion.subject)}
+                  </span>
+                )}
                 {remainingMs !== null && (
                   <span
                     className={`font-mono px-2.5 py-1 rounded-lg text-xs font-black border ${
@@ -1105,7 +1137,7 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
           </div>
         </div>
 
-        <aside className="space-y-4">
+        <aside className="space-y-4 lg:sticky lg:top-4 lg:self-start">
           <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-5 space-y-4">
             <div className="flex items-center justify-between">
               <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-700">
@@ -1116,29 +1148,67 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
               </span>
             </div>
 
-            <div className="grid grid-cols-5 gap-2">
-              {sortedQuestions.map((q, idx) => {
-                const isCurrent = idx === currentIdx;
-                const isAnswered = Boolean(selectedAnswers[q.id]);
-                const flagged = flaggedIds.has(q.id);
+            <div className="space-y-4 lg:max-h-[calc(100vh-15rem)] lg:overflow-y-auto lg:pr-1">
+              {paletteGroups.map((group) => {
+                const groupAnswered = group.items.filter(
+                  ({ q }) => selectedAnswers[q.id]
+                ).length;
+                const groupHasCurrent = group.items.some(
+                  ({ idx }) => idx === currentIdx
+                );
 
                 return (
-                  <button
-                    key={q.id}
-                    type="button"
-                    onClick={() => setCurrentIdx(idx)}
-                    className={`h-9 rounded-lg text-xs font-black transition-all cursor-pointer border ${
-                      isCurrent
-                        ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
-                        : flagged
-                          ? 'bg-amber-50 text-amber-800 border-amber-300'
-                          : isAnswered
-                            ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                            : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
-                    }`}
-                  >
-                    {q.question_number}
-                  </button>
+                  <section key={`${group.subject}-${group.items[0].idx}`}>
+                    {paletteGroups.length > 1 && (
+                      <div
+                        className={`flex items-center justify-between gap-2 mb-2 pb-1 border-b ${
+                          groupHasCurrent
+                            ? 'border-indigo-200'
+                            : 'border-slate-100'
+                        }`}
+                      >
+                        <h3
+                          title={group.subject}
+                          className={`text-[11px] font-extrabold truncate ${
+                            groupHasCurrent
+                              ? 'text-indigo-700'
+                              : 'text-slate-600'
+                          }`}
+                        >
+                          {kisaDersAdi(group.subject)}
+                        </h3>
+                        <span className="shrink-0 text-[10px] font-bold text-slate-400">
+                          {groupAnswered}/{group.items.length}
+                        </span>
+                      </div>
+                    )}
+                    <div className="grid grid-cols-5 gap-2">
+                      {group.items.map(({ q, idx }) => {
+                        const isCurrent = idx === currentIdx;
+                        const isAnswered = Boolean(selectedAnswers[q.id]);
+                        const flagged = flaggedIds.has(q.id);
+
+                        return (
+                          <button
+                            key={q.id}
+                            type="button"
+                            onClick={() => setCurrentIdx(idx)}
+                            className={`h-9 rounded-lg text-xs font-black transition-all cursor-pointer border ${
+                              isCurrent
+                                ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
+                                : flagged
+                                  ? 'bg-amber-50 text-amber-800 border-amber-300'
+                                  : isAnswered
+                                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                    : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                            }`}
+                          >
+                            {q.question_number}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </section>
                 );
               })}
             </div>
