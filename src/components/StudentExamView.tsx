@@ -298,6 +298,19 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
   const currentQuestionIdRef = useRef<string | undefined>(currentQuestion?.id);
   currentQuestionIdRef.current = currentQuestion?.id;
 
+  // Aktif sorunun dersi paletin en üstünde ayrı renkte gösterilir; ders
+  // değişince palet kaydırması başa alınır ki o blok görünür olsun.
+  const activeGroup = useMemo(
+    () =>
+      paletteGroups.find((g) => g.items.some(({ idx }) => idx === currentIdx)) ??
+      null,
+    [paletteGroups, currentIdx]
+  );
+  const paletteScrollRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    paletteScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [activeGroup]);
+
   const autoSubmittedRef = useRef<boolean>(false);
   const finishExamRef = useRef<() => void>(() => {});
 
@@ -987,6 +1000,35 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
   const answeredCount = Object.values(selectedAnswers).filter(Boolean).length;
   const isFlagged = flaggedIds.has(currentQuestion.id);
 
+  const renderPaletteButtons = (group: PaletGrubu) => (
+    <div className="grid grid-cols-5 gap-2">
+      {group.items.map(({ q, idx, no }) => {
+        const isCurrent = idx === currentIdx;
+        const isAnswered = Boolean(selectedAnswers[q.id]);
+        const flagged = flaggedIds.has(q.id);
+
+        return (
+          <button
+            key={q.id}
+            type="button"
+            onClick={() => setCurrentIdx(idx)}
+            className={`h-9 rounded-lg text-xs font-black transition-all cursor-pointer border ${
+              isCurrent
+                ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
+                : flagged
+                  ? 'bg-amber-50 text-amber-800 border-amber-300'
+                  : isAnswered
+                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+            }`}
+          >
+            {paletteGroups.length > 1 ? no : q.question_number}
+          </button>
+        );
+      })}
+    </div>
+  );
+
   // =========================================================================
   // FAZ 2: AKTİF SINAV ÇÖZÜM / ÖNİZLEME EKRANI
   // =========================================================================
@@ -1199,12 +1241,57 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
               </span>
             </div>
 
-            <div className="space-y-5 lg:max-h-[calc(100vh-15rem)] lg:overflow-y-auto lg:pr-1">
+            <div
+              ref={paletteScrollRef}
+              className="space-y-5 lg:max-h-[calc(100vh-15rem)] lg:overflow-y-auto lg:pr-1"
+            >
+              {/* Aktif ders: paletin en üstünde, farklı renkte */}
+              {activeGroup && paletteGroups.length > 1 && (
+                <section className="rounded-xl border-2 border-sky-300 bg-sky-50 p-3 space-y-2 shadow-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      {paletteSections.length > 1 && (
+                        <span
+                          className={`shrink-0 px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-wider text-white ${
+                            dersBolumu(activeGroup.subject) === 'Sözel'
+                              ? 'bg-indigo-600'
+                              : 'bg-teal-600'
+                          }`}
+                        >
+                          {dersBolumu(activeGroup.subject)}
+                        </span>
+                      )}
+                      <h3
+                        title={activeGroup.subject}
+                        className="text-xs font-extrabold text-sky-900 truncate"
+                      >
+                        {kisaDersAdi(activeGroup.subject)}
+                      </h3>
+                    </div>
+                    <span className="shrink-0 text-[10px] font-bold text-sky-700">
+                      {
+                        activeGroup.items.filter(
+                          ({ q }) => selectedAnswers[q.id]
+                        ).length
+                      }
+                      /{activeGroup.items.length}
+                    </span>
+                  </div>
+                  {renderPaletteButtons(activeGroup)}
+                </section>
+              )}
+
               {paletteSections.map((section) => {
                 const sectionItems = section.groups.flatMap((g) => g.items);
                 const sectionAnswered = sectionItems.filter(
                   ({ q }) => selectedAnswers[q.id]
                 ).length;
+                // Aktif ders yukarıda gösterildiği için burada tekrar edilmez.
+                const groups =
+                  paletteGroups.length > 1
+                    ? section.groups.filter((g) => g !== activeGroup)
+                    : section.groups;
+                if (groups.length === 0) return null;
 
                 return (
                   <div
@@ -1227,31 +1314,18 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
                         </span>
                       </div>
                     )}
-                    {section.groups.map((group) => {
+                    {groups.map((group) => {
                       const groupAnswered = group.items.filter(
                         ({ q }) => selectedAnswers[q.id]
                       ).length;
-                      const groupHasCurrent = group.items.some(
-                        ({ idx }) => idx === currentIdx
-                      );
 
                       return (
                         <section key={`${group.subject}-${group.items[0].idx}`}>
                           {paletteGroups.length > 1 && (
-                            <div
-                              className={`flex items-center justify-between gap-2 mb-2 pb-1 border-b ${
-                                groupHasCurrent
-                                  ? 'border-indigo-200'
-                                  : 'border-slate-100'
-                              }`}
-                            >
+                            <div className="flex items-center justify-between gap-2 mb-2 pb-1 border-b border-slate-100">
                               <h3
                                 title={group.subject}
-                                className={`text-[11px] font-extrabold truncate ${
-                                  groupHasCurrent
-                                    ? 'text-indigo-700'
-                                    : 'text-slate-600'
-                                }`}
+                                className="text-[11px] font-extrabold truncate text-slate-600"
                               >
                                 {kisaDersAdi(group.subject)}
                               </h3>
@@ -1260,32 +1334,7 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
                               </span>
                             </div>
                           )}
-                          <div className="grid grid-cols-5 gap-2">
-                            {group.items.map(({ q, idx, no }) => {
-                              const isCurrent = idx === currentIdx;
-                              const isAnswered = Boolean(selectedAnswers[q.id]);
-                              const flagged = flaggedIds.has(q.id);
-
-                              return (
-                                <button
-                                  key={q.id}
-                                  type="button"
-                                  onClick={() => setCurrentIdx(idx)}
-                                  className={`h-9 rounded-lg text-xs font-black transition-all cursor-pointer border ${
-                                    isCurrent
-                                      ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
-                                      : flagged
-                                        ? 'bg-amber-50 text-amber-800 border-amber-300'
-                                        : isAnswered
-                                          ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                                          : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
-                                  }`}
-                                >
-                                  {paletteGroups.length > 1 ? no : q.question_number}
-                                </button>
-                              );
-                            })}
-                          </div>
+                          {renderPaletteButtons(group)}
                         </section>
                       );
                     })}
