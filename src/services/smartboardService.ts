@@ -272,16 +272,18 @@ export function buildSmartboardPayload(
 
   const questions: SmartboardQuestionItem[] = sortedQuestions.map((rawQ) => {
     const q = rawQ as ExtendedQuestion;
+    const correctOption = q.correct_option;
+    if (!correctOption) throw new Error('Cevap anahtarı yüklenemedi.');
     const qAnswers = answersByQuestion.get(q.id) ?? [];
     const statsByClass: Record<string, SmartboardClassQuestionStat> = {
-      ALL: computeStat(qAnswers, q.correct_option, classSizes.ALL),
+      ALL: computeStat(qAnswers, correctOption, classSizes.ALL),
     };
 
     for (const cls of classrooms) {
       const clsRows = qAnswers.filter((a) => a.classroom === cls);
       statsByClass[cls] = computeStat(
         clsRows,
-        q.correct_option,
+        correctOption,
         classSizes[cls] ?? 0
       );
     }
@@ -295,7 +297,7 @@ export function buildSmartboardPayload(
       subject: q.subject ?? null,
       svg_code: extractSvgFromRow(q as unknown as Record<string, unknown>),
       options: q.options ?? {},
-      correct_option: q.correct_option,
+      correct_option: correctOption,
       solution_text: q.solution_text ?? q.solution ?? null,
       statsByClass,
     };

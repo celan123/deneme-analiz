@@ -38,7 +38,8 @@ export interface Question {
   subject: string;
   outcome_code: string;
   outcome_title: string;
-  correct_option: ValidOption;
+  /** Sınav bitene kadar öğrenciye gönderilmez (null). */
+  correct_option: ValidOption | null;
   question_type?: QuestionType;
   question_text?: string;
   options?: Partial<Record<ValidOption, string>>;
@@ -74,6 +75,8 @@ export interface ExamDataset {
   questions: Question[];
   students: Student[];
   answers: StudentAnswer[];
+  /** false: cevap anahtarı henüz açılmadı, karne hesaplanamaz. */
+  answers_revealed?: boolean;
 }
 
 // ==========================================
@@ -124,7 +127,7 @@ export interface ItemQualityAnalysis {
   question_number: number;
   outcome_code: string;
   outcome_title: string;
-  correct_option: ValidOption;
+  correct_option: ValidOption | null;
   difficulty_index: number;        // p (0.00 - 1.00 arası güçlük indeksi)
   discrimination_index: number;    // r_jx (-1.00 ile +1.00 arası ayırt edicilik)
   blank_count: number;

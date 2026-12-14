@@ -34,6 +34,7 @@ import {
   type DrawingStroke,
 } from './QuestionDrawingArea';
 import { StudentPostExamReport } from './StudentPostExamReport';
+import { ResultsPendingCard } from './ResultsPendingCard';
 import { SvgPreview } from './SvgPreview';
 import { OptionContent } from './OptionContent';
 import { OptionsLayout } from './OptionsLayout';
@@ -48,7 +49,8 @@ interface StudentExamViewProps {
   lockedParticipationType?: ParticipationType;
   /** Kayıt başarısızsa hata fırlatmalı; cevaplar saklanıp yeniden gönderilir. */
   onComplete: (student: Student, answers: StudentAnswer[]) => Promise<void>;
-  onRefreshResults?: () => Promise<void>;
+  /** Sonuçlar açıldıysa null, açılmadıysa beklenecek saniyeyi döndürür. */
+  onRefreshResults?: () => Promise<number | null>;
   onGoToDashboard: () => void;
   onBackToLobby?: () => void;
 }
@@ -767,15 +769,31 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
     }
   };
 
+  // Cevaplar kapalıyken tazelemeyi ResultsPendingCard yürütür
+  const answersHidden = !isPreviewMode && dataset.answers_revealed === false;
+
+  const checkHiddenResults = async (): Promise<number | null> => {
+    const wait = (await onRefreshResultsRef.current?.()) ?? null;
+    if (wait === null) setRankingState('READY');
+    return wait;
+  };
+
   // Sıralama, teslim yoğunluğu geçsin diye rastgele bir gecikmeyle çekilir
   useEffect(() => {
-    if (phase !== 'FINISHED' || isPreviewMode) return;
+    if (
+      phase !== 'FINISHED' ||
+      isPreviewMode ||
+      answersHidden ||
+      rankingState !== 'WAITING'
+    ) {
+      return;
+    }
     const id = window.setTimeout(
       () => void refreshRanking(),
       RANKING_DELAY_MIN_MS + Math.random() * RANKING_DELAY_SPREAD_MS
     );
     return () => window.clearTimeout(id);
-  }, [phase, isPreviewMode]);
+  }, [phase, isPreviewMode, answersHidden, rankingState]);
 
   // Sınav içi geri sayım ve bitiş saatinde otomatik teslim (Önizleme modunda çalışmaz)
   useEffect(() => {
@@ -1162,7 +1180,7 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
               👁 Önizleme Karnesi — Veritabanına kaydedilmedi
             </span>
           )}
-          {!isPreviewMode && onRefreshResults && (
+          {!isPreviewMode && !answersHidden && onRefreshResults && (
             <div className="flex flex-wrap items-center gap-2.5 text-xs font-semibold text-slate-600">
               <span role="status">
                 ✓ Cevapların kaydedildi.{' '}
@@ -1184,14 +1202,22 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
             </div>
           )}
         </div>
-        <StudentPostExamReport
-          dataset={reportDataset}
-          student={completedRecord.student}
-          answers={completedRecord.answers}
-          isStaff={isStaff}
-          onRetake={handleRetake}
-          onGoToDashboard={onGoToDashboard}
-        />
+        {answersHidden ? (
+          <ResultsPendingCard
+            examTitle={exam.title}
+            endsAt={liveEndsAt}
+            onCheck={checkHiddenResults}
+          />
+        ) : (
+          <StudentPostExamReport
+            dataset={reportDataset}
+            student={completedRecord.student}
+            answers={completedRecord.answers}
+            isStaff={isStaff}
+            onRetake={handleRetake}
+            onGoToDashboard={onGoToDashboard}
+          />
+        )}
       </div>
     );
   }

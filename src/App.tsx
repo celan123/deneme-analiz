@@ -10,11 +10,12 @@ import { SmartboardModeView } from './components/SmartboardModeView';
 import { StudentExamView } from './components/StudentExamView';
 import { StudentLobby } from './components/StudentLobby';
 import { StudentPostExamReport } from './components/StudentPostExamReport';
+import { ResultsPendingCard } from './components/ResultsPendingCard';
 import { TeacherLobby } from './components/TeacherLobby';
 import { useAuth } from './contexts/AuthContext';
 import rawExamData from './data/mockExamData.json';
 import { isSupabaseConfigured } from './lib/supabase';
-import {  fetchAllExams,  fetchExamDataset,  fetchExamResults,  submitStudentExam,} from './services/examService';
+import {  fetchAllExams,  fetchExamDataset,  refreshExamResults,  submitStudentExam,} from './services/examService';
 import { QuestionReviewPanel } from './components/QuestionReviewPanel';
 import { gulGosterilsinMi } from './components/GulKarsilama';
 import type { SmartboardPayload } from './services/smartboardService';
@@ -371,14 +372,17 @@ function App() {
     );
   };
 
-  // Teslimden sonra sıralama için yalnızca katılımcı sonuçlarını tazeler
-  const handleRefreshResults = async () => {
-    if (!isLiveDb || !dataset) return;
+  // Teslimden sonra cevap anahtarını ve sıralamayı tazeler. Sonuçlar açıldıysa
+  // null, açılmadıysa beklenecek saniyeyi döndürür.
+  const handleRefreshResults = async (): Promise<number | null> => {
+    if (!isLiveDb || !dataset) return null;
     const examId = dataset.exam.id;
-    const results = await fetchExamResults(examId);
+    const result = await refreshExamResults(examId);
+    if (!result.revealed) return result.waitSeconds ?? 0;
     setDataset((prev) =>
-      prev?.exam.id === examId ? { ...prev, ...results } : prev
+      prev?.exam.id === examId ? result.merge(prev) : prev
     );
+    return null;
   };
 
   const handleExamCreated = async (newExamId: string) => {
@@ -701,14 +705,22 @@ const isTeacherOnly = profile?.role === 'teacher';
               ← Öğrenci Lobisine Dön
             </button>
           </div>
-          <StudentPostExamReport
-            dataset={dataset}
-            student={savedStudent}
-            answers={savedAnswers}
-            isStaff={isStaff}
-            onRetake={handleBackToStudentLobby}
-            onGoToDashboard={() => navigateTo('ANALYTICS')}
-          />
+          {dataset.answers_revealed === false ? (
+            <ResultsPendingCard
+              examTitle={dataset.exam.title}
+              endsAt={dataset.exam.ends_at ?? null}
+              onCheck={handleRefreshResults}
+            />
+          ) : (
+            <StudentPostExamReport
+              dataset={dataset}
+              student={savedStudent}
+              answers={savedAnswers}
+              isStaff={isStaff}
+              onRetake={handleBackToStudentLobby}
+              onGoToDashboard={() => navigateTo('ANALYTICS')}
+            />
+          )}
         </div>
       ) : dataset ? (
         <StudentExamView

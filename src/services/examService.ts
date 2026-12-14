@@ -4,7 +4,6 @@ import type {
   Exam,
   ExamDataset,
   ParticipationType,
-  PoolQuestion,
   Question,
   Student,
   StudentAnswer,
@@ -102,6 +101,52 @@ function parseExamResults(
   };
 }
 
+interface AnswerKeyEntry {
+  id: string;
+  correct_option: ValidOption;
+  solution: string | null;
+  distractor_analysis: Question['distractor_analysis'];
+}
+
+interface AnswerKeyResult {
+  revealed: boolean;
+  /** Cevapların açılmasına kalan saniye; sınav teslim edilmediyse null. */
+  waitSeconds: number | null;
+  key: AnswerKeyEntry[];
+}
+
+/** get_exam_answer_key çıktısını uygulama modeline çevirir. */
+function parseAnswerKey(data: unknown): AnswerKeyResult {
+  const raw = (data ?? {}) as {
+    revealed?: boolean;
+    wait_seconds?: number | null;
+    key?: AnswerKeyEntry[];
+  };
+  return {
+    revealed: raw.revealed === true,
+    waitSeconds: raw.wait_seconds ?? null,
+    key: raw.key ?? [],
+  };
+}
+
+function applyAnswerKey(
+  questions: Question[],
+  key: AnswerKeyEntry[]
+): Question[] {
+  const byId = new Map(key.map((k) => [k.id, k]));
+  return questions.map((q) => {
+    const entry = byId.get(q.id);
+    return entry
+      ? {
+          ...q,
+          correct_option: entry.correct_option,
+          solution: entry.solution,
+          distractor_analysis: entry.distractor_analysis,
+        }
+      : q;
+  });
+}
+
 /**
  * Belirtilen sınavın sorularını merkezi havuzdan, öğrencilerini, cevaplarını
  * ve Resmi/Misafir katılım türlerini getirir.
@@ -114,7 +159,8 @@ export async function fetchExamDataset(examId: string): Promise<ExamDataset> {
   // Öğrenci/cevap/katılım verisi RLS ile kapalı; get_exam_results RPC'si
   // öğretmen/admin'e tam veriyi, öğrenciye yalnızca katıldığı sınavda
   // maskeli ad + anonim kimlikle diğer katılımcıların sonuçlarını döndürür.
-  const [examRes, linksRes, resultsRes, classLinksRes] =
+  // Sorular cevapsız gelir; anahtar öğrenciye ancak sınav bitince verilir.
+  const [examRes, questionsRes, keyRes, resultsRes, classLinksRes] =
     await Promise.all([
       supabase
         .from('exams')
@@ -123,11 +169,8 @@ export async function fetchExamDataset(examId: string): Promise<ExamDataset> {
         )
         .eq('id', examId)
         .single(),
-      supabase
-        .from('exam_questions')
-        .select('question_number, question:question_pool(*)')
-        .eq('exam_id', examId)
-        .order('question_number', { ascending: true }),
+      supabase.rpc('get_exam_questions', { p_exam_id: examId }),
+      supabase.rpc('get_exam_answer_key', { p_exam_id: examId }),
       supabase.rpc('get_exam_results', { p_exam_id: examId }),
       supabase
         .from('exam_classrooms')
@@ -136,34 +179,24 @@ export async function fetchExamDataset(examId: string): Promise<ExamDataset> {
     ]);
 
   if (examRes.error) throw examRes.error;
-  if (linksRes.error) throw linksRes.error;
+  if (questionsRes.error) throw questionsRes.error;
+  if (keyRes.error) throw keyRes.error;
   if (resultsRes.error) throw resultsRes.error;
 
-  const questions: Question[] = [];
-  for (const row of linksRes.data ?? []) {
-    const rawQ = Array.isArray(row.question) ? row.question[0] : row.question;
-    if (!rawQ) continue;
-    const poolQ = rawQ as PoolQuestion;
-
-    questions.push({
-      id: poolQ.id,
-      exam_id: examId,
-      question_number: row.question_number,
-      subject: poolQ.subject,
-      outcome_code: poolQ.outcome_code,
-      outcome_title: poolQ.outcome_title,
-      correct_option: poolQ.correct_option,
-      question_type: poolQ.question_type ?? undefined,
-      question_text: poolQ.question_text ?? undefined,
-      options: poolQ.options ?? undefined,
-      grade: poolQ.grade,
-      unit: poolQ.unit,
-      difficulty: poolQ.difficulty,
-      svg_code: poolQ.svg_code,
-      solution: poolQ.solution,
-      distractor_analysis: poolQ.distractor_analysis,
-    });
-  }
+  const answerKey = parseAnswerKey(keyRes.data);
+  const questions = applyAnswerKey(
+    ((questionsRes.data ?? []) as Omit<Question, 'exam_id' | 'correct_option'>[]).map(
+      (q) => ({
+        ...q,
+        exam_id: examId,
+        correct_option: null,
+        question_type: q.question_type ?? undefined,
+        question_text: q.question_text ?? undefined,
+        options: q.options ?? undefined,
+      })
+    ),
+    answerKey.key
+  );
 
   const { students, answers } = parseExamResults(resultsRes.data);
 
@@ -190,25 +223,52 @@ export async function fetchExamDataset(examId: string): Promise<ExamDataset> {
     questions,
     students,
     answers,
+    answers_revealed: answerKey.revealed,
   };
 }
 
+export type ExamResultsRefresh =
+  | { revealed: false; waitSeconds: number | null }
+  | {
+      revealed: true;
+      merge: (dataset: ExamDataset) => ExamDataset;
+    };
+
 /**
- * Yalnızca katılımcı sonuçlarını getirir. Teslimden sonra sıralamayı tazelemek
- * için sınavı ve soruları yeniden indirmeye gerek yoktur.
+ * Teslimden sonra cevap anahtarını ve sıralamayı tazeler; sınavı ve soruları
+ * yeniden indirmeye gerek yoktur. Cevaplar henüz açılmadıysa sonuçlar istenmez.
  */
-export async function fetchExamResults(
+export async function refreshExamResults(
   examId: string
-): Promise<Pick<ExamDataset, 'students' | 'answers'>> {
+): Promise<ExamResultsRefresh> {
   if (!supabase) {
     throw new Error('Supabase ortam değişkenleri (.env.local) tanımlı değil.');
   }
 
-  const { data, error } = await supabase.rpc('get_exam_results', {
+  const keyRes = await supabase.rpc('get_exam_answer_key', {
     p_exam_id: examId,
   });
-  if (error) throw error;
-  return parseExamResults(data);
+  if (keyRes.error) throw keyRes.error;
+  const answerKey = parseAnswerKey(keyRes.data);
+  if (!answerKey.revealed) {
+    return { revealed: false, waitSeconds: answerKey.waitSeconds };
+  }
+
+  const resultsRes = await supabase.rpc('get_exam_results', {
+    p_exam_id: examId,
+  });
+  if (resultsRes.error) throw resultsRes.error;
+  const results = parseExamResults(resultsRes.data);
+
+  return {
+    revealed: true,
+    merge: (dataset) => ({
+      ...dataset,
+      ...results,
+      questions: applyAnswerKey(dataset.questions, answerKey.key),
+      answers_revealed: true,
+    }),
+  };
 }
 
 const SUBMIT_TIMEOUT_MS = 20_000;
