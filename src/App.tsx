@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { AdminPanel } from './components/AdminPanel';
 import { WhatsappMessages } from './components/WhatsappMessages';
 import { AuthScreen } from './components/AuthScreen';
+import { Logo } from './components/Logo';
 import { ExamAnalyticsDashboard } from './components/ExamAnalyticsDashboard';
 import { ExamImportView } from './components/ExamImportView';
 import { SmartboardModeView } from './components/SmartboardModeView';
@@ -371,7 +372,8 @@ function App() {
   if (authLoading) {
     return (
       <div className="min-h-screen bg-slate-100/70 flex items-center justify-center p-6">
-        <div className="bg-white px-8 py-6 rounded-2xl border border-slate-200 shadow-xs text-sm font-bold text-slate-700">
+        <div className="bg-white px-8 py-6 rounded-2xl border border-slate-200 shadow-xs text-sm font-bold text-slate-700 text-center">
+          <Logo className="w-20 h-20 mx-auto mb-3" />
           Oturum kontrol ediliyor...
         </div>
       </div>
@@ -420,6 +422,7 @@ const isTeacherOnly = profile?.role === 'teacher';
     return (
       <div className="min-h-screen bg-slate-100/70 flex items-center justify-center p-6">
         <div className="bg-white px-8 py-6 rounded-2xl border border-slate-200 shadow-xs text-center space-y-2">
+          <Logo className="w-20 h-20 mx-auto" />
           <p className="text-sm font-extrabold text-slate-900">
             Veriler yükleniyor...
           </p>
@@ -460,11 +463,14 @@ const isTeacherOnly = profile?.role === 'teacher';
             }
             className="flex items-center gap-2.5 cursor-pointer"
           >
-            <span className="w-8 h-8 rounded-lg bg-indigo-600 text-white flex items-center justify-center font-black text-sm">
-              A
-            </span>
-            <span className="font-extrabold text-slate-900 tracking-tight">
-              Deneme Analiz
+            <Logo className="w-11 h-11" />
+            <span className="text-left leading-tight">
+              <span className="block font-black text-slate-900 tracking-tight">
+                ARMA LİG
+              </span>
+              <span className="block text-[11px] font-semibold text-slate-500">
+                Deneme Analiz
+              </span>
             </span>
           </button>
 

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { supabase } from '../lib/supabase';
 import type { SmartboardPayload } from '../services/smartboardService';
+import { Logo } from './Logo';
 import { SmartboardCodeLoginCard } from './SmartboardCodeLoginCard';
 
 interface AuthScreenProps {
@@ -127,15 +128,13 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         {/* ÜST KART: STANDART E-POSTA / KULLANICI ADI & ŞİFRE GİRİŞ / KAYIT */}
         <div className="w-full bg-white rounded-2xl shadow-xl border border-slate-200 overflow-hidden">
           <div className="bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 text-white px-6 py-6 space-y-3">
-            <div className="flex items-center gap-2.5">
-              <span className="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center font-black text-base shadow-md">
-                A
-              </span>
+            <div className="flex flex-col items-center gap-2 text-center">
+              <Logo className="w-32 h-32" />
               <div>
-                <h1 className="text-lg font-extrabold tracking-tight leading-tight">
-                  Deneme Analiz
+                <h1 className="text-2xl font-black tracking-tight leading-tight">
+                  ARMA LİG
                 </h1>
-                <p className="text-[11px] text-indigo-200 font-medium">
+                <p className="text-xs text-indigo-200 font-medium">
                   Çevrimiçi Sınav ve Kazanım Analiz Platformu
                 </p>
               </div>

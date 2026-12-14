@@ -1,10 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#0f172a" />
-      <stop offset="100%" stop-color="#4f46e5" />
-    </linearGradient>
-  </defs>
-  <rect width="512" height="512" rx="112" fill="url(#bg)" />
-  <text x="50%" y="54%" text-anchor="middle" dominant-baseline="middle" font-family="system-ui, -apple-system, sans-serif" font-weight="900" font-size="290" fill="#ffffff">A</text>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="13" fill="#4338ca"/><path d="M6 46V38.6a7 5.6000000000000005 0 0 1 14 0V46Z" fill="#f472b6"/><circle cx="4.6" cy="28" r="3.2" fill="#7c3a12"/><circle cx="21.4" cy="28" r="3.2" fill="#7c3a12"/><circle cx="13" cy="27" r="7.6" fill="#fcd2ae"/><path d="M5.4 27A7.6 7.6 0 0 1 20.6 27Q13 21.3 5.4 27Z" fill="#7c3a12" stroke="#7c3a12" stroke-width="3"/><path d="M44.5 50V45.2a6.5 5.2 0 0 1 13 0V50Z" fill="#34d399"/><circle cx="51" cy="34" r="7" fill="#e9b48a"/><path d="M44 34A7 7 0 0 1 58 34Q51 28.8 44 34Z" fill="#1f1512" stroke="#1f1512" stroke-width="3"/><path d="M26 28L20.500 14M38 28L43.500 14" stroke="#f7c59f" stroke-width="5" stroke-linecap="round"/><path d="M23.5 38V27.8a8.5 6.800000000000001 0 0 1 17 0V38Z" fill="#ef4444"/><circle cx="32" cy="13.5" r="8.6" fill="#f7c59f"/><path d="M23.4 13.5A8.6 8.6 0 0 1 40.6 13.5Q32 7.1 23.4 13.5Z" fill="#2b1a12" stroke="#2b1a12" stroke-width="3"/><path d="M0 45H22V64H13A13 13 0 0 1 0 51Z" fill="#cbd5e1"/><path d="M42 49H64V51A13 13 0 0 1 51 64H42Z" fill="#f0a868"/><path d="M21 37H43V64H21Z" fill="#f59e0b"/><path d="M29.500 46.500L33 43.500V57" fill="none" stroke="#fff" stroke-width="4.500" stroke-linecap="round" stroke-linejoin="round"/></svg>

@@ -15,6 +15,7 @@ import {
 import type { UserProfile } from '../types/auth';
 import type { ValidOption } from '../types/exam';
 import { FormattedQuestionText } from './FormattedQuestionText';
+import { Logo } from './Logo';
 import { SvgPreview } from './SvgPreview';
 import { OptionContent } from './OptionContent';
 import { OptionsLayout } from './OptionsLayout';
@@ -349,6 +350,7 @@ export const QuestionReviewPanel: React.FC<QuestionReviewPanelProps> = ({
       <div className="min-h-screen bg-slate-100 flex items-center justify-center p-4">
         <div className="w-full max-w-md bg-white rounded-3xl shadow-lg border border-slate-200 p-6 space-y-5">
           <div className="space-y-1 text-center">
+            <Logo className="w-24 h-24 mx-auto" />
             {karsilamaGulu && <Gul className="w-24 h-28 mx-auto" />}
             <span className="inline-block px-3 py-1 rounded-full bg-indigo-50 text-indigo-700 text-[11px] font-extrabold uppercase tracking-wider">
               Soru Kalite Kontrol Paneli
@@ -410,7 +412,8 @@ export const QuestionReviewPanel: React.FC<QuestionReviewPanelProps> = ({
       {/* MOBİL ÖNCELİKLİ SABİT ÜST BAR */}
       <header className="sticky top-0 z-30 bg-slate-900 text-white px-4 py-3 shadow-md">
         <div className="max-w-xl mx-auto flex items-center justify-between gap-2">
-          <div className="min-w-0">
+          <Logo className="w-10 h-10" />
+          <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2">
               <span className="text-xs font-black text-emerald-300 truncate">
                 {selectedSubject}

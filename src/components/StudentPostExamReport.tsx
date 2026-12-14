@@ -5,6 +5,7 @@ import type {
   StudentAnswer,
 } from '../types/exam';
 import { calculateShadowRanking } from '../utils/shadowRanking';
+import { Logo } from './Logo';
 import { SvgPreview } from './SvgPreview';
 import { KokluMetin } from './KokluMetin';
 
@@ -147,7 +148,8 @@ export const StudentPostExamReport: React.FC<StudentPostExamReportProps> = ({
       {/* ÜST KARNE BAŞLIĞI */}
       <header className="relative overflow-hidden bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 text-white p-7 md:p-8 rounded-2xl shadow-xl border border-slate-800">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-5">
-          <div className="space-y-2">
+          <Logo className="w-20 h-20 md:w-24 md:h-24" />
+          <div className="space-y-2 md:flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <span
                 className={`px-3 py-1 rounded-full text-xs font-extrabold uppercase tracking-wider border ${

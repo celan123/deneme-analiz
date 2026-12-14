@@ -5,6 +5,7 @@ import {
   QuestionDrawingArea,
   type DrawingStroke,
 } from './QuestionDrawingArea';
+import { Logo } from './Logo';
 import { SvgPreview } from './SvgPreview';
 import { OptionContent } from './OptionContent';
 import { OptionsLayout } from './OptionsLayout';
@@ -130,6 +131,7 @@ export const SmartboardModeView: React.FC<SmartboardModeViewProps> = ({
       <header className="sticky top-0 z-30 bg-slate-900 text-white border-b border-slate-800 px-4 sm:px-6 py-3">
         <div className="max-w-[1600px] mx-auto flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
+            <Logo className="w-11 h-11" />
             <span className="px-2.5 py-1 rounded-lg bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[11px] font-extrabold uppercase tracking-wider shrink-0">
               🔒 Güvenli Tahta Modu
             </span>
