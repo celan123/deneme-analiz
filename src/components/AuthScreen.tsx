@@ -23,7 +23,7 @@ interface ClaimInviteResponse {
 export const AuthScreen: React.FC<AuthScreenProps> = ({
   onSmartboardEnter,
 }) => {
-  const { signIn } = useAuth();
+  const { signIn, refreshProfile } = useAuth();
 
   const [mode, setMode] = useState<AuthMode>('LOGIN');
   const [email, setEmail] = useState<string>('');
@@ -130,6 +130,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   result?.error ?? 'Davet kodu geçersiz veya süresi dolmuş.'
                 }`
               );
+            } else {
+              // Profil kayıt anında 'student' olarak yüklenmişti
+              await refreshProfile();
             }
           }
         }

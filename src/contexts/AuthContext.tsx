@@ -158,9 +158,9 @@ const signIn = async (emailOrUsername: string, password: string) => {
   };
 
   const refreshProfile = async () => {
-    if (session?.user) {
-      await loadProfile(session.user.id);
-    }
+    // Ref: kayıt biter bitmez çağrıldığında session state'i henüz eski olabilir
+    const userId = currentUserIdRef.current ?? session?.user?.id;
+    if (userId) await loadProfile(userId);
   };
 
   return (

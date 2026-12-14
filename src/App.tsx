@@ -12,7 +12,9 @@ import { StudentLobby } from './components/StudentLobby';
 import { StudentPostExamReport } from './components/StudentPostExamReport';
 import { ResultsPendingCard } from './components/ResultsPendingCard';
 import { TeacherLobby } from './components/TeacherLobby';
+import { KvkkGirisEkrani } from './components/KvkkGirisEkrani';
 import { useAuth } from './contexts/AuthContext';
+import { useKvkkDurumu } from './contexts/useKvkkDurumu';
 import rawExamData from './data/mockExamData.json';
 import { isSupabaseConfigured } from './lib/supabase';
 import {  fetchAllExams,  fetchExamDataset,  refreshExamResults,  submitStudentExam,} from './services/examService';
@@ -54,6 +56,7 @@ interface NavHistoryState {
 function App() {
   const { user, profile, authLoading, signOut, refreshProfile } = useAuth();
   const userId = user?.id ?? null;
+  const kvkk = useKvkkDurumu(userId, profile?.role);
   const [isReviewRoute, setIsReviewRoute] = useState<boolean>(
   () => window.location.pathname.startsWith('/inceleme')
 );
@@ -182,7 +185,6 @@ function App() {
         prev === 'ADMIN' ||
         prev === 'WHATSAPP' ||
         prev === 'ANALYTICS' ||
-        prev === 'STUDENT_LOBBY' ||
         prev === 'STUDENT_EXAM' ||
         prev === 'IMPORT'
           ? prev
@@ -248,6 +250,17 @@ function App() {
     }
     loadExamsAndDataset();
   }, [userId, loadExamsAndDataset]);
+  if (userId && kvkk.eksikRol) {
+    return (
+      <KvkkGirisEkrani
+        key={`${userId}:${kvkk.eksikRol}`}
+        userId={userId}
+        rol={kvkk.eksikRol}
+        onTamam={kvkk.tamamla}
+        onSignOut={signOut}
+      />
+    );
+  }
   if (isReviewRoute && user) {
     return (
       <QuestionReviewPanel
