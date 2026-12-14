@@ -544,6 +544,8 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {visibleExams.map((ex) => {
               const assignedIds = getAssignedClassIds(ex);
+              // Sınıfına atanmış ama başkasının hazırladığı sınavın ayarı kapalı
+              const canManage = isAdmin || ex.owner_id === teacherId;
               const status = (ex.status ?? 'PUBLISHED').toUpperCase();
               const scheduleLabel = formatScheduleWindow(
                 ex.starts_at,
@@ -624,14 +626,16 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
                           🖥
                         </button>
 
-                        <button
-                          type="button"
-                          title="Sınav ayarları (Sınıf ata, saat ayarla, durum)"
-                          onClick={() => openSettingsModal(ex)}
-                          className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 hover:text-slate-900 text-[11px] font-bold cursor-pointer transition-colors"
-                        >
-                          ⚙
-                        </button>
+                        {canManage && (
+                          <button
+                            type="button"
+                            title="Sınav ayarları (Sınıf ata, saat ayarla, durum)"
+                            onClick={() => openSettingsModal(ex)}
+                            className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 hover:text-slate-900 text-[11px] font-bold cursor-pointer transition-colors"
+                          >
+                            ⚙
+                          </button>
+                        )}
                       </div>
                     </div>
 
@@ -657,8 +661,9 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
                       {assignedIds.length === 0 ? (
                         <button
                           type="button"
+                          disabled={!canManage}
                           onClick={() => openSettingsModal(ex)}
-                          className="px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-amber-900 text-[10px] font-bold cursor-pointer hover:bg-amber-100"
+                          className="px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-amber-900 text-[10px] font-bold enabled:cursor-pointer enabled:hover:bg-amber-100"
                         >
                           Türkiye Geneli
                         </button>
@@ -667,8 +672,9 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
                           <button
                             key={cid}
                             type="button"
+                            disabled={!canManage}
                             onClick={() => openSettingsModal(ex)}
-                            className="px-2 py-0.5 rounded-md bg-indigo-50 border border-indigo-100 text-indigo-800 text-[10px] font-bold cursor-pointer hover:bg-indigo-100"
+                            className="px-2 py-0.5 rounded-md bg-indigo-50 border border-indigo-100 text-indigo-800 text-[10px] font-bold enabled:cursor-pointer enabled:hover:bg-indigo-100"
                           >
                             {roomNameMap.get(cid)?.name ?? 'Sınıf'}
                           </button>
@@ -678,8 +684,9 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
                       {scheduleLabel ? (
                         <button
                           type="button"
+                          disabled={!canManage}
                           onClick={() => openSettingsModal(ex)}
-                          className={`px-2 py-0.5 rounded-md text-[10px] font-bold cursor-pointer ${
+                          className={`px-2 py-0.5 rounded-md text-[10px] font-bold enabled:cursor-pointer ${
                             scheduleState.phase === 'UPCOMING'
                               ? 'bg-amber-100 text-amber-950'
                               : scheduleState.phase === 'LIVE'
@@ -689,11 +696,11 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
                         >
                           🕒 {scheduleLabel}
                         </button>
-                      ) : (
+                      ) : !canManage ? null : (
                         <button
                           type="button"
                           onClick={() => openSettingsModal(ex)}
-                          className="px-2 py-0.5 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-500 text-[10px] font-semibold cursor-pointer"
+                          className="px-2 py-0.5 rounded-md bg-slate-100 enabled:hover:bg-slate-200 text-slate-500 text-[10px] font-semibold enabled:cursor-pointer"
                         >
                           + Saat
                         </button>
