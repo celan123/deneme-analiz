@@ -83,6 +83,25 @@ export async function fetchAllExams(): Promise<Exam[]> {
   });
 }
 
+/** get_exam_results çıktısını uygulama modeline çevirir. */
+function parseExamResults(
+  data: unknown
+): Pick<ExamDataset, 'students' | 'answers'> {
+  const results = (data ?? {}) as {
+    students?: Student[];
+    answers?: StudentAnswer[];
+  };
+  return {
+    answers: results.answers ?? [],
+    students: (results.students ?? []).map((s) => ({
+      ...s,
+      participation_type:
+        (s.participation_type as ParticipationType | undefined) ?? 'OFFICIAL',
+      school_name: s.school_name ?? null,
+    })),
+  };
+}
+
 /**
  * Belirtilen sınavın sorularını merkezi havuzdan, öğrencilerini, cevaplarını
  * ve Resmi/Misafir katılım türlerini getirir.
@@ -120,11 +139,6 @@ export async function fetchExamDataset(examId: string): Promise<ExamDataset> {
   if (linksRes.error) throw linksRes.error;
   if (resultsRes.error) throw resultsRes.error;
 
-  const results = (resultsRes.data ?? {}) as {
-    students?: Student[];
-    answers?: StudentAnswer[];
-  };
-
   const questions: Question[] = [];
   for (const row of linksRes.data ?? []) {
     const rawQ = Array.isArray(row.question) ? row.question[0] : row.question;
@@ -151,13 +165,7 @@ export async function fetchExamDataset(examId: string): Promise<ExamDataset> {
     });
   }
 
-  const answers = results.answers ?? [];
-  const students: Student[] = (results.students ?? []).map((s) => ({
-    ...s,
-    participation_type:
-      (s.participation_type as ParticipationType | undefined) ?? 'OFFICIAL',
-    school_name: s.school_name ?? null,
-  }));
+  const { students, answers } = parseExamResults(resultsRes.data);
 
   const examRow = examRes.data as Exam;
   const linkedClassIds =
@@ -186,35 +194,108 @@ export async function fetchExamDataset(examId: string): Promise<ExamDataset> {
 }
 
 /**
+ * Yalnızca katılımcı sonuçlarını getirir. Teslimden sonra sıralamayı tazelemek
+ * için sınavı ve soruları yeniden indirmeye gerek yoktur.
+ */
+export async function fetchExamResults(
+  examId: string
+): Promise<Pick<ExamDataset, 'students' | 'answers'>> {
+  if (!supabase) {
+    throw new Error('Supabase ortam değişkenleri (.env.local) tanımlı değil.');
+  }
+
+  const { data, error } = await supabase.rpc('get_exam_results', {
+    p_exam_id: examId,
+  });
+  if (error) throw error;
+  return parseExamResults(data);
+}
+
+const SUBMIT_TIMEOUT_MS = 20_000;
+
+/** Yanıt gelmezse isteği keser; ağ kopukken teslim ekranı takılı kalmaz. */
+async function withSubmitTimeout<T>(
+  run: (signal: AbortSignal) => PromiseLike<T>
+): Promise<T> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), SUBMIT_TIMEOUT_MS);
+  try {
+    return await run(controller.signal);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
  * Öğrenci sınavı bitirdiğinde öğrenci kaydını, telemetrili cevaplarını
  * ve Resmi/Misafir katılım kaydını kalıcı olarak kaydeder.
+ *
+ * Aynı student.id ile tekrar çağrılması güvenlidir: önceki deneme sunucuya
+ * ulaşıp yanıtı kaybolduysa ikinci kayıt oluşmaz.
  */
 export async function submitStudentExam(
   student: Student,
   answers: StudentAnswer[],
   userId?: string | null
 ): Promise<void> {
-  if (!supabase) {
+  const client = supabase;
+  if (!client) {
     throw new Error('Supabase bağlantısı hazır değil.');
   }
 
-  const { error: studentError } = await supabase.from('students').insert({
-    id: student.id,
-    full_name: student.full_name,
-    classroom: student.classroom,
-  });
-
-  if (studentError) throw studentError;
-
-  const { error: answersError } = await supabase
-    .from('student_answers')
-    .insert(answers);
-
-  if (answersError) throw answersError;
-
   const examId = answers[0]?.exam_id;
-  if (examId) {
-    const { error: partError } = await supabase
+  if (!examId) {
+    throw new Error('Gönderilecek cevap bulunamadı.');
+  }
+
+  const { error: rpcError } = await withSubmitTimeout((signal) =>
+    client
+      .rpc('submit_exam_attempt', {
+        p_exam_id: examId,
+        p_student_id: student.id,
+        p_full_name: student.full_name,
+        p_classroom: student.classroom,
+        p_participation_type: student.participation_type ?? 'OFFICIAL',
+        p_school_name: student.school_name ?? null,
+        p_answers: answers.map((a) => ({
+          question_id: a.question_id,
+          selected_option: a.selected_option,
+          time_spent_seconds: a.time_spent_seconds ?? 0,
+          change_count: a.change_count ?? 0,
+        })),
+      })
+      .abortSignal(signal)
+  );
+  if (!rpcError) return;
+
+  // PGRST202: RPC henüz kurulmamış (supabase/sql/2026-12-14_teslim_rpc.sql).
+  // O zamana kadar üç adımlı kayda dönülür; her adım tekrar güvenlidir.
+  if (rpcError.code !== 'PGRST202') throw rpcError;
+
+  // 23505: bu satırlar önceki denemede zaten yazılmış
+  const ensure = (error: { code?: string } | null) => {
+    if (error && error.code !== '23505') throw error;
+  };
+
+  const studentRes = await withSubmitTimeout((signal) =>
+    client
+      .from('students')
+      .insert({
+        id: student.id,
+        full_name: student.full_name,
+        classroom: student.classroom,
+      })
+      .abortSignal(signal)
+  );
+  ensure(studentRes.error);
+
+  const answersRes = await withSubmitTimeout((signal) =>
+    client.from('student_answers').insert(answers).abortSignal(signal)
+  );
+  ensure(answersRes.error);
+
+  const partRes = await withSubmitTimeout((signal) =>
+    client
       .from('exam_participations')
       .insert({
         exam_id: examId,
@@ -222,10 +303,10 @@ export async function submitStudentExam(
         user_id: userId ?? null,
         participation_type: student.participation_type ?? 'OFFICIAL',
         school_name: student.school_name ?? null,
-      });
-
-    if (partError) throw partError;
-  }
+      })
+      .abortSignal(signal)
+  );
+  ensure(partRes.error);
 }
 
 /**

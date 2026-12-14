@@ -14,7 +14,7 @@ import { TeacherLobby } from './components/TeacherLobby';
 import { useAuth } from './contexts/AuthContext';
 import rawExamData from './data/mockExamData.json';
 import { isSupabaseConfigured } from './lib/supabase';
-import {  fetchAllExams,  fetchExamDataset,  submitStudentExam,} from './services/examService';
+import {  fetchAllExams,  fetchExamDataset,  fetchExamResults,  submitStudentExam,} from './services/examService';
 import { QuestionReviewPanel } from './components/QuestionReviewPanel';
 import { gulGosterilsinMi } from './components/GulKarsilama';
 import type { SmartboardPayload } from './services/smartboardService';
@@ -221,16 +221,15 @@ function App() {
           : examList[0].id;
 
       setActiveExamId(targetId);
-      const liveData = await fetchExamDataset(targetId);
-      setDataset(liveData);
+      // Açılışta yalnızca liste gerekir; sınav verisi lobiden seçilince yüklenir.
+      if (preferredExamId) {
+        setDataset(await fetchExamDataset(targetId));
+      }
     } catch (err) {
+      // Örnek veriye dönülmez: öğrenci kaydedilmeyen sahte bir sınavı çözebilirdi.
       const message =
         err instanceof Error ? err.message : 'Veritabanı bağlantısı başarısız.';
       setDbError(message);
-      const mock = rawExamData as unknown as ExamDataset;
-      setExams([mock.exam]);
-      setDataset(mock);
-      setIsLiveDb(false);
     } finally {
       setLoading(false);
     }
@@ -238,7 +237,14 @@ function App() {
 
   // Yalnızca userId değiştiğinde yükle (sekme dönüşü / token yenilemesinde sıfırlanmaz)
   useEffect(() => {
-    if (isSupabaseConfigured && !userId) return;
+    if (isSupabaseConfigured && !userId) {
+      // Ortak cihazda sonraki öğrenciye öncekinin sınavı ve ekranı kalmasın
+      setDataset(null);
+      setLockedParticipation(undefined);
+      setSavedReportStudentId(null);
+      setViewMode('TEACHER_LOBBY');
+      return;
+    }
     loadExamsAndDataset();
   }, [userId, loadExamsAndDataset]);
   if (isReviewRoute && user) {
@@ -266,19 +272,22 @@ function App() {
     }
   };
 
-  const handleSelectExam = async (examId: string) => {
+  // Yükleme başarısızsa false döner; çağıran önceki sınavın verisiyle ekran açmaz
+  const handleSelectExam = async (examId: string): Promise<boolean> => {
     setActiveExamId(examId);
-    if (!isLiveDb) return;
+    if (!isLiveDb) return true;
 
     setLoading(true);
     setDbError(null);
     try {
       const liveData = await fetchExamDataset(examId);
       setDataset(liveData);
+      return true;
     } catch (err) {
       const message =
         err instanceof Error ? err.message : 'Sınav verileri yüklenemedi.';
       setDbError(message);
+      return false;
     } finally {
       setLoading(false);
     }
@@ -286,12 +295,12 @@ function App() {
 
   // Öğretmen lobisinden Analiz veya Kayıtsız Direkt Önizleme açma
   const handleTeacherOpenAnalytics = async (examId: string) => {
-    await handleSelectExam(examId);
+    if (!(await handleSelectExam(examId))) return;
     navigateTo('ANALYTICS', { isPreviewMode: false });
   };
 
   const handleTeacherPreviewExam = async (examId: string) => {
-    await handleSelectExam(examId);
+    if (!(await handleSelectExam(examId))) return;
     navigateTo('STUDENT_EXAM', {
       isPreviewMode: true,
       lockedParticipation: undefined,
@@ -303,7 +312,7 @@ function App() {
     exam: Exam,
     participationType: ParticipationType
   ) => {
-    await handleSelectExam(exam.id);
+    if (!(await handleSelectExam(exam.id))) return;
     navigateTo('STUDENT_EXAM', {
       isPreviewMode: false,
       lockedParticipation: participationType,
@@ -315,7 +324,7 @@ function App() {
     exam: Exam,
     attempt: StudentCompletedAttempt
   ) => {
-    await handleSelectExam(exam.id);
+    if (!(await handleSelectExam(exam.id))) return;
     navigateTo('SAVED_REPORT', {
       isPreviewMode: false,
       savedReportStudentId: attempt.student_id,
@@ -346,6 +355,11 @@ function App() {
     // Önizleme modunda kesinlikle veritabanına ve canlı veriye yazma
     if (isPreviewMode) return;
 
+    // Hata bilerek yakalanmaz: StudentExamView cevapları saklayıp yeniden gönderir
+    if (isLiveDb) {
+      await submitStudentExam(newStudent, newAnswers, user?.id);
+    }
+
     setDataset((prev) =>
       prev
         ? {
@@ -355,28 +369,16 @@ function App() {
           }
         : prev
     );
+  };
 
-    if (isLiveDb) {
-      try {
-        await submitStudentExam(newStudent, newAnswers, user?.id);
-        await refreshExamListOnly();
-
-        // Katılım kaydı oluştuktan sonra get_exam_results diğer katılımcıların
-        // (maskeli) sonuçlarını döndürür; sıralama tablosu için veriyi tazele.
-        const submittedExamId = newAnswers[0]?.exam_id;
-        if (submittedExamId) {
-          try {
-            setDataset(await fetchExamDataset(submittedExamId));
-          } catch {
-            // Sıralama tazelenemezse yerel veriyle devam et
-          }
-        }
-      } catch (err) {
-        const message =
-          err instanceof Error ? err.message : 'Cevaplar kaydedilemedi.';
-        setDbError(`Kayıt hatası: ${message}`);
-      }
-    }
+  // Teslimden sonra sıralama için yalnızca katılımcı sonuçlarını tazeler
+  const handleRefreshResults = async () => {
+    if (!isLiveDb || !dataset) return;
+    const examId = dataset.exam.id;
+    const results = await fetchExamResults(examId);
+    setDataset((prev) =>
+      prev?.exam.id === examId ? { ...prev, ...results } : prev
+    );
   };
 
   const handleExamCreated = async (newExamId: string) => {
@@ -430,6 +432,26 @@ const isTeacherOnly = profile?.role === 'teacher';
       <AuthScreen
         onSmartboardEnter={openSmartboard}
       />
+    );
+  }
+
+  // Profil gelmeden rol bilinmez; öğrenciye yanlış ekran açılmasın
+  if (isSupabaseConfigured && !profile) {
+    return (
+      <div className="min-h-screen bg-slate-100/70 flex items-center justify-center p-6">
+        <div className="bg-white px-8 py-6 rounded-2xl border border-slate-200 shadow-xs text-center space-y-3">
+          <p className="text-sm font-extrabold text-slate-900">
+            Profilin yükleniyor...
+          </p>
+          <button
+            type="button"
+            onClick={signOut}
+            className="text-xs font-bold text-slate-500 underline cursor-pointer"
+          >
+            Çıkış yap
+          </button>
+        </div>
+      </div>
     );
   }
 
@@ -699,6 +721,7 @@ const isTeacherOnly = profile?.role === 'teacher';
           isPreviewMode={isPreviewMode}
           lockedParticipationType={lockedParticipation}
           onComplete={handleExamComplete}
+          onRefreshResults={handleRefreshResults}
           onGoToDashboard={() => {
             navigateTo(isStaff ? 'ANALYTICS' : 'STUDENT_LOBBY', {
               isPreviewMode: false,
@@ -715,8 +738,9 @@ const isTeacherOnly = profile?.role === 'teacher';
       ) : (
         <div className="max-w-xl mx-auto p-10 text-center">
           <div className="bg-white p-8 rounded-2xl border border-slate-200 text-sm text-slate-600">
-            Henüz tanımlı sınav yok. Öğretmen Lobisi veya Admin Paneli üzerinden
-            ilk sınavını oluşturabilirsin.
+            {exams.length > 0
+              ? 'Devam etmek için lobiye dönüp bir sınav seç.'
+              : 'Henüz tanımlı sınav yok. Öğretmen Lobisi veya Admin Paneli üzerinden ilk sınavını oluşturabilirsin.'}
           </div>
         </div>
       )}

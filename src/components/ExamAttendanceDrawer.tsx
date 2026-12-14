@@ -81,12 +81,22 @@ export const ExamAttendanceDrawer: React.FC<ExamAttendanceDrawerProps> = ({
     [exam.id]
   );
 
-  // İlk yükleme + her 3 saniyede canlı yoklama yenileme + Realtime dinleme
+  // İlk yükleme + Realtime dinleme + 10 saniyede bir yedek yoklama
   useEffect(() => {
     loadLiveStatus(false);
 
     const clockId = window.setInterval(() => setNowMs(Date.now()), 1000);
-    const pollId = window.setInterval(() => loadLiveStatus(true), 3000);
+    const pollId = window.setInterval(() => loadLiveStatus(true), 10_000);
+
+    // 150 öğrenci birlikte girerken her kayıtta ayrı sorgu açma; topluca yenile
+    let refreshId: number | undefined;
+    const queueRefresh = () => {
+      if (refreshId !== undefined) return;
+      refreshId = window.setTimeout(() => {
+        refreshId = undefined;
+        loadLiveStatus(true);
+      }, 1500);
+    };
 
     const channel = supabase
       ? supabase
@@ -99,9 +109,7 @@ export const ExamAttendanceDrawer: React.FC<ExamAttendanceDrawerProps> = ({
               table: 'exam_waiting_room',
               filter: `exam_id=eq.${exam.id}`,
             },
-            () => {
-              loadLiveStatus(true);
-            }
+            queueRefresh
           )
           .subscribe()
       : null;
@@ -109,6 +117,7 @@ export const ExamAttendanceDrawer: React.FC<ExamAttendanceDrawerProps> = ({
     return () => {
       window.clearInterval(clockId);
       window.clearInterval(pollId);
+      window.clearTimeout(refreshId);
       if (channel && supabase) {
         supabase.removeChannel(channel);
       }

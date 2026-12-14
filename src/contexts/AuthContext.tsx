@@ -39,18 +39,33 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [authLoading, setAuthLoading] = useState<boolean>(isSupabaseConfigured);
   const loadedUserIdRef = useRef<string | null>(null);
+  const currentUserIdRef = useRef<string | null>(null);
 
   const loadProfile = useCallback(async (userId: string) => {
     if (!supabase) return;
-    const { data, error } = await supabase
-      .from('profiles')
-      .select('id, full_name, role, school_name, grade, classroom')
-      .eq('id', userId)
-      .single();
+    currentUserIdRef.current = userId;
 
-    if (!error && data) {
-      loadedUserIdRef.current = userId;
-      setProfile(data as UserProfile);
+    // Toplu girişte istek düşebilir; profil gelene veya kullanıcı değişene
+    // kadar aralığı açarak yeniden dene.
+    for (let attempt = 0; currentUserIdRef.current === userId; attempt++) {
+      const { data, error } = await supabase
+        .from('profiles')
+        .select('id, full_name, role, school_name, grade, classroom')
+        .eq('id', userId)
+        .single();
+
+      if (currentUserIdRef.current !== userId) return;
+      if (!error && data) {
+        loadedUserIdRef.current = userId;
+        setProfile(data as UserProfile);
+        return;
+      }
+      // Profil zaten ekranda (yenileme isteği): beklemeye gerek yok
+      if (loadedUserIdRef.current === userId) return;
+      const wait = Math.min(15_000, 1000 * 2 ** attempt);
+      await new Promise((resolve) =>
+        setTimeout(resolve, wait * (0.5 + Math.random() * 0.5))
+      );
     }
   }, []);
 
@@ -77,6 +92,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
 
         const nextUserId = nextSession?.user?.id ?? null;
         if (!nextUserId) {
+          currentUserIdRef.current = null;
           loadedUserIdRef.current = null;
           setProfile(null);
           return;
@@ -136,6 +152,7 @@ const signIn = async (emailOrUsername: string, password: string) => {
   const signOut = async () => {
     if (!supabase) return;
     await supabase.auth.signOut();
+    currentUserIdRef.current = null;
     loadedUserIdRef.current = null;
     setProfile(null);
   };

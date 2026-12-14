@@ -5,6 +5,13 @@ import {
   joinWaitingRoom,
   leaveWaitingRoom,
 } from '../services/waitingRoomService';
+import {
+  clearPendingSubmission,
+  loadPendingSubmission,
+  savePendingSubmission,
+  type PendingSubmission,
+} from '../services/pendingSubmissions';
+import { createStudentRecordId } from '../utils/studentId';
 import { FormattedQuestionText } from './FormattedQuestionText';
 import type { UserProfile } from '../types/auth';
 import type {
@@ -39,12 +46,41 @@ interface StudentExamViewProps {
   isStaff: boolean;
   isPreviewMode?: boolean;
   lockedParticipationType?: ParticipationType;
+  /** Kayıt başarısızsa hata fırlatmalı; cevaplar saklanıp yeniden gönderilir. */
   onComplete: (student: Student, answers: StudentAnswer[]) => Promise<void>;
+  onRefreshResults?: () => Promise<void>;
   onGoToDashboard: () => void;
   onBackToLobby?: () => void;
 }
 
-type ExamPhase = 'WAITING_ROOM' | 'START' | 'IN_PROGRESS' | 'FINISHED';
+type ExamPhase =
+  | 'WAITING_ROOM'
+  | 'START'
+  | 'IN_PROGRESS'
+  | 'SUBMITTING'
+  | 'FINISHED';
+
+type RankingState = 'WAITING' | 'LOADING' | 'READY' | 'ERROR';
+
+// Bitiş saatinde herkes aynı anda teslim ettiği için istekler kısa bir
+// aralığa, sıralama sorguları daha geniş bir aralığa rastgele dağıtılır.
+const AUTO_SUBMIT_SPREAD_MS = 4_000;
+const RANKING_DELAY_MIN_MS = 4_000;
+const RANKING_DELAY_SPREAD_MS = 21_000;
+
+function submitRetryDelay(attempt: number): number {
+  const cap = Math.min(30_000, 2_000 * 2 ** attempt);
+  return cap * (0.5 + Math.random() * 0.5);
+}
+
+function describeSubmitError(err: unknown): string {
+  if (!navigator.onLine) return 'İnternet bağlantısı yok.';
+  const message = (err as { message?: unknown } | null)?.message;
+  if (typeof message !== 'string' || !message) return 'Sunucuya ulaşılamadı.';
+  return /fetch|network|abort/i.test(message)
+    ? 'Sunucuya ulaşılamadı.'
+    : message;
+}
 
 interface ExamDraftSnapshot {
   phase: ExamPhase;
@@ -155,6 +191,7 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
   isPreviewMode = false,
   lockedParticipationType,
   onComplete,
+  onRefreshResults,
   onGoToDashboard,
   onBackToLobby,
 }) => {
@@ -215,6 +252,19 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
     loadExamDraft(draftKey)
   );
 
+  // Teslim edilmiş ama sunucuya ulaştığı doğrulanmamış cevaplar
+  const [pending, setPending] = useState<PendingSubmission | null>(() =>
+    isPreviewMode ? null : loadPendingSubmission(profile?.id, exam.id)
+  );
+
+  // Resmi oturumda başlayıp bitişten sonra dönen öğrenci misafir sayılmaz
+  const effectiveLockedType: ParticipationType | undefined =
+    !isPreviewMode &&
+    initialDraft?.phase === 'IN_PROGRESS' &&
+    initialDraft.participationType === 'OFFICIAL'
+      ? 'OFFICIAL'
+      : lockedParticipationType;
+
   const hasRestoredAnswers = Boolean(
     initialDraft &&
       Object.values(initialDraft.selectedAnswers).some((val) => val !== null)
@@ -237,6 +287,7 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
     getExamScheduleState(exam).phase === 'UPCOMING';
 
   const [phase, setPhase] = useState<ExamPhase>(() => {
+    if (pending) return 'SUBMITTING';
     if (startsInWaitingRoom) return 'WAITING_ROOM';
     if (isPreviewMode) return 'IN_PROGRESS';
     if (initialDraft?.phase === 'IN_PROGRESS') return 'IN_PROGRESS';
@@ -258,7 +309,7 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
   const [participationType, setParticipationType] = useState<ParticipationType>(
     isPreviewMode
       ? 'GUEST'
-      : (lockedParticipationType ??
+      : (effectiveLockedType ??
           initialDraft?.participationType ??
           'OFFICIAL')
   );
@@ -284,7 +335,10 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
     Record<string, DrawingStroke[]>
   >({});
 
-  const [submitting, setSubmitting] = useState<boolean>(false);
+  const [sending, setSending] = useState<boolean>(true);
+  const [sendError, setSendError] = useState<string | null>(null);
+  const [retryNonce, setRetryNonce] = useState<number>(0);
+  const [rankingState, setRankingState] = useState<RankingState>('WAITING');
   const [deadlineMs, setDeadlineMs] = useState<number | null>(
     () => initialDraft?.deadlineMs ?? null
   );
@@ -312,7 +366,13 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
   }, [activeGroup]);
 
   const autoSubmittedRef = useRef<boolean>(false);
-  const finishExamRef = useRef<() => void>(() => {});
+  const finishExamRef = useRef<(isAuto: boolean) => void>(() => {});
+  const finishedRef = useRef<boolean>(pending !== null);
+  const firstSendDelayRef = useRef<number>(0);
+  const onCompleteRef = useRef(onComplete);
+  onCompleteRef.current = onComplete;
+  const onRefreshResultsRef = useRef(onRefreshResults);
+  onRefreshResultsRef.current = onRefreshResults;
 
   // Ekran kapanırken/arka plana düşerken en güncel state'i kaydetmek için ref
   const latestDraftRef = useRef<ExamDraftSnapshot>({
@@ -403,10 +463,10 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
   useEffect(() => {
     if (isPreviewMode) {
       setParticipationType('GUEST');
-    } else if (lockedParticipationType) {
-      setParticipationType(lockedParticipationType);
+    } else if (effectiveLockedType) {
+      setParticipationType(effectiveLockedType);
     }
-  }, [isPreviewMode, lockedParticipationType]);
+  }, [isPreviewMode, effectiveLockedType]);
 
   // =========================================================================
   // BEKLEME ODASI: KAYIT + GERİ SAYIM + ÖĞRETMEN "ŞİMDİ BAŞLAT" DİNLEYİCİSİ
@@ -415,8 +475,10 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
     if (phase !== 'WAITING_ROOM') return;
 
     let cancelled = false;
+    let registered = false;
 
-    if (profile?.id) {
+    const register = () => {
+      if (!profile?.id || registered) return;
       joinWaitingRoom({
         examId: exam.id,
         userId: profile.id,
@@ -424,12 +486,14 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
         classroom,
       })
         .then(() => {
+          registered = true;
           if (!cancelled) setWaitingRegistered(true);
         })
         .catch(() => {
-          // Sessiz geç
+          // Sonraki yoklamada yeniden denenir
         });
-    }
+    };
+    register();
 
     const clockId = window.setInterval(() => {
       setWaitingNowMs(Date.now());
@@ -451,12 +515,24 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
       }
     };
 
-    const pollId = window.setInterval(async () => {
+    // "Şimdi Başlat" Realtime ile anında gelir; yoklama yalnızca yedektir.
+    // Aralık, 150 öğrencinin isteği aynı saniyeye düşmesin diye rastgele kayar.
+    let realtimeReady = false;
+    let pollId: number | undefined;
+    const schedulePoll = () => {
+      const base = realtimeReady ? 10_000 : 5_000;
+      pollId = window.setTimeout(poll, base * (0.8 + Math.random() * 0.4));
+    };
+    const poll = async () => {
+      register();
       const latest = await fetchExamScheduleTimestamps(exam.id);
+      if (cancelled) return;
       if (latest) {
         applyUpdatedSchedule(latest.starts_at, latest.ends_at);
       }
-    }, 3000);
+      schedulePoll();
+    };
+    schedulePoll();
 
     const channel = supabase
       ? supabase
@@ -480,13 +556,15 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
               );
             }
           )
-          .subscribe()
+          .subscribe((status) => {
+            realtimeReady = status === 'SUBSCRIBED';
+          })
       : null;
 
     return () => {
       cancelled = true;
       window.clearInterval(clockId);
-      window.clearInterval(pollId);
+      window.clearTimeout(pollId);
       if (channel && supabase) {
         supabase.removeChannel(channel);
       }
@@ -572,17 +650,17 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
     });
   };
 
-  const handleFinishExam = async () => {
-    if (submitting) return;
-    setSubmitting(true);
+  const handleFinishExam = (isAuto = false) => {
+    if (finishedRef.current) return;
+    finishedRef.current = true;
 
     const effectiveParticipation: ParticipationType = isPreviewMode
       ? 'GUEST'
-      : (lockedParticipationType ??
+      : (effectiveLockedType ??
         (allowGuests ? participationType : 'OFFICIAL'));
 
     const newStudent: Student = {
-      id: isPreviewMode ? `preview-${Date.now()}` : `stu-${Date.now()}`,
+      id: isPreviewMode ? `preview-${Date.now()}` : createStudentRecordId(),
       full_name: isPreviewMode
         ? `${fullName.trim() || profile?.full_name || 'Öğretmen'} (Önizleme)`
         : fullName.trim() || profile?.full_name || 'Öğrenci',
@@ -600,20 +678,104 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
       change_count: changeCounts[q.id] ?? 0,
     }));
 
-    try {
-      // Önizleme modunda veritabanına ve canlı analiz verisine hiçbir kayıt yazılmaz
-      if (!isPreviewMode) {
-        await onComplete(newStudent, finalAnswers);
-      }
+    // Önizleme modunda veritabanına ve canlı analiz verisine hiçbir kayıt yazılmaz
+    if (isPreviewMode) {
       clearExamDraft(draftKey);
       setCompletedRecord({ student: newStudent, answers: finalAnswers });
       setPhase('FINISHED');
-    } finally {
-      setSubmitting(false);
+      return;
     }
+
+    const submission: PendingSubmission = {
+      examId: exam.id,
+      examTitle: exam.title,
+      userId: profile?.id ?? null,
+      student: newStudent,
+      answers: finalAnswers,
+      savedAt: Date.now(),
+    };
+    // Taslak ancak cevaplar kalıcı kuyruğa yazıldıysa silinir
+    if (savePendingSubmission(submission)) clearExamDraft(draftKey);
+
+    firstSendDelayRef.current = isAuto
+      ? Math.random() * AUTO_SUBMIT_SPREAD_MS
+      : 0;
+    setSending(true);
+    setSendError(null);
+    setPending(submission);
+    setPhase('SUBMITTING');
   };
 
   finishExamRef.current = handleFinishExam;
+
+  // Sunucu onaylayana kadar aynı kayıt kimliğiyle artan aralıklarla gönder
+  useEffect(() => {
+    if (phase !== 'SUBMITTING' || !pending) return;
+
+    let cancelled = false;
+    let timer: number | undefined;
+
+    const send = async (attempt: number) => {
+      setSending(true);
+      try {
+        await onCompleteRef.current(pending.student, pending.answers);
+      } catch (err) {
+        if (cancelled) return;
+        setSendError(describeSubmitError(err));
+        setSending(false);
+        timer = window.setTimeout(
+          () => void send(attempt + 1),
+          submitRetryDelay(attempt)
+        );
+        return;
+      }
+
+      clearPendingSubmission(pending.userId, pending.examId);
+      clearExamDraft(draftKey);
+      if (cancelled) return;
+      setCompletedRecord({
+        student: pending.student,
+        answers: pending.answers,
+      });
+      setRankingState('WAITING');
+      setPhase('FINISHED');
+    };
+
+    timer = window.setTimeout(() => void send(0), firstSendDelayRef.current);
+    firstSendDelayRef.current = 0;
+
+    const retryNow = () => setRetryNonce((n) => n + 1);
+    const warnBeforeLeave = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener('online', retryNow);
+    window.addEventListener('beforeunload', warnBeforeLeave);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      window.removeEventListener('online', retryNow);
+      window.removeEventListener('beforeunload', warnBeforeLeave);
+    };
+  }, [phase, pending, retryNonce, draftKey]);
+
+  const refreshRanking = async () => {
+    setRankingState('LOADING');
+    try {
+      await onRefreshResultsRef.current?.();
+      setRankingState('READY');
+    } catch {
+      setRankingState('ERROR');
+    }
+  };
+
+  // Sıralama, teslim yoğunluğu geçsin diye rastgele bir gecikmeyle çekilir
+  useEffect(() => {
+    if (phase !== 'FINISHED' || isPreviewMode) return;
+    const id = window.setTimeout(
+      () => void refreshRanking(),
+      RANKING_DELAY_MIN_MS + Math.random() * RANKING_DELAY_SPREAD_MS
+    );
+    return () => window.clearTimeout(id);
+  }, [phase, isPreviewMode]);
 
   // Sınav içi geri sayım ve bitiş saatinde otomatik teslim (Önizleme modunda çalışmaz)
   useEffect(() => {
@@ -643,7 +805,7 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
       setRemainingMs(left);
       if (left === 0 && !autoSubmittedRef.current) {
         autoSubmittedRef.current = true;
-        finishExamRef.current();
+        finishExamRef.current(true);
       }
     };
 
@@ -674,6 +836,8 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
     setDeadlineMs(null);
     setShowRestoredBanner(false);
     setCompletedRecord(null);
+    setPending(null);
+    finishedRef.current = false;
     setPhase(isPreviewMode ? 'IN_PROGRESS' : 'START');
   };
 
@@ -936,6 +1100,46 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
   }
 
   // =========================================================================
+  // TESLİM: CEVAPLAR SUNUCUYA ULAŞANA KADAR
+  // =========================================================================
+  if (phase === 'SUBMITTING' && pending) {
+    return (
+      <div className="max-w-xl mx-auto p-6 md:p-10">
+        <div
+          role="status"
+          className="bg-white rounded-2xl shadow-lg border border-slate-200 p-8 text-center space-y-4"
+        >
+          <h1 className="text-xl font-extrabold text-slate-900">
+            {sendError
+              ? 'Cevapların henüz gönderilemedi'
+              : 'Cevapların gönderiliyor...'}
+          </h1>
+          <p className="text-sm text-slate-600 leading-relaxed">
+            {sendError
+              ? 'Merak etme, cevapların bu cihazda saklı ve otomatik olarak yeniden gönderiliyor. Bu sayfayı kapatma.'
+              : 'Bu birkaç saniye sürebilir. Sayfayı kapatma.'}
+          </p>
+          {sendError && (
+            <>
+              <p className="text-xs font-semibold text-rose-700">
+                Sebep: {sendError}
+              </p>
+              <button
+                type="button"
+                disabled={sending}
+                onClick={() => setRetryNonce((n) => n + 1)}
+                className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-sm font-extrabold cursor-pointer"
+              >
+                {sending ? 'Gönderiliyor...' : 'Tekrar gönder'}
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // =========================================================================
   // FAZ 3: SINAV SONU KARNESİ
   // =========================================================================
   if (phase === 'FINISHED' && completedRecord) {
@@ -957,6 +1161,27 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
             <span className="px-3.5 py-1.5 rounded-xl bg-amber-100 border border-amber-300 text-amber-950 text-xs font-extrabold">
               👁 Önizleme Karnesi — Veritabanına kaydedilmedi
             </span>
+          )}
+          {!isPreviewMode && onRefreshResults && (
+            <div className="flex flex-wrap items-center gap-2.5 text-xs font-semibold text-slate-600">
+              <span role="status">
+                ✓ Cevapların kaydedildi.{' '}
+                {rankingState === 'READY'
+                  ? 'Sıralama, diğer öğrenciler bitirdikçe değişir.'
+                  : rankingState === 'ERROR'
+                    ? 'Sıralama şu an alınamadı.'
+                    : 'Sıralaman birazdan güncellenecek...'}
+              </span>
+              {(rankingState === 'READY' || rankingState === 'ERROR') && (
+                <button
+                  type="button"
+                  onClick={() => void refreshRanking()}
+                  className="px-3 py-1.5 rounded-lg bg-white border border-slate-200 font-bold text-indigo-700 hover:border-indigo-300 cursor-pointer"
+                >
+                  Sıralamayı yenile
+                </button>
+              )}
+            </div>
           )}
         </div>
         <StudentPostExamReport
@@ -1215,15 +1440,12 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
               ) : (
                 <button
                   type="button"
-                  disabled={submitting}
-                  onClick={handleFinishExam}
+                  onClick={() => handleFinishExam()}
                   className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-extrabold shadow-md shadow-emerald-600/20 cursor-pointer"
                 >
-                  {submitting
-                    ? 'Kaydediliyor...'
-                    : isPreviewMode
-                      ? 'Önizlemeyi Bitir & Karneyi Gör'
-                      : 'Sınavı Bitir & Karnemi Gör'}
+                  {isPreviewMode
+                    ? 'Önizlemeyi Bitir & Karneyi Gör'
+                    : 'Sınavı Bitir & Karnemi Gör'}
                 </button>
               )}
             </div>
@@ -1345,15 +1567,10 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
 
             <button
               type="button"
-              disabled={submitting}
-              onClick={handleFinishExam}
+              onClick={() => handleFinishExam()}
               className="w-full py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-bold cursor-pointer transition-colors"
             >
-              {submitting
-                ? 'Kaydediliyor...'
-                : isPreviewMode
-                  ? 'Önizlemeyi Bitir'
-                  : 'Sınavı Erken Bitir'}
+              {isPreviewMode ? 'Önizlemeyi Bitir' : 'Sınavı Erken Bitir'}
             </button>
           </div>
         </aside>

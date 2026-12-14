@@ -7,6 +7,11 @@ import {
   fetchStudentCompletedExams,
   updateStudentGrade,
 } from '../services/examService';
+import {
+  flushPendingSubmissions,
+  listPendingSubmissions,
+  type PendingSubmission,
+} from '../services/pendingSubmissions';
 import type { UserProfile } from '../types/auth';
 import type { StudentEnrolledClassroom } from '../types/classroom';
 import type {
@@ -121,6 +126,28 @@ export const StudentLobby: React.FC<StudentLobbyProps> = ({
   useEffect(() => {
     loadStudentMeta();
   }, [loadStudentMeta]);
+
+  // Önceki oturumda sunucuya ulaşmamış teslimler: açılışta ve internet gelince
+  // kendiliğinden, ayrıca düğmeyle yeniden gönderilir.
+  const [pendingSubmissions, setPendingSubmissions] = useState<
+    PendingSubmission[]
+  >(() => listPendingSubmissions(studentId));
+  const [sendingPending, setSendingPending] = useState<boolean>(false);
+
+  const sendPending = useCallback(async () => {
+    if (listPendingSubmissions(studentId).length === 0) return;
+    setSendingPending(true);
+    const { sent, remaining } = await flushPendingSubmissions(studentId);
+    setPendingSubmissions(remaining);
+    setSendingPending(false);
+    if (sent > 0) await loadStudentMeta();
+  }, [studentId, loadStudentMeta]);
+
+  useEffect(() => {
+    void sendPending();
+    window.addEventListener('online', sendPending);
+    return () => window.removeEventListener('online', sendPending);
+  }, [sendPending]);
 
   const scrollStrip = (
     ref: React.RefObject<HTMLDivElement | null>,
@@ -610,6 +637,26 @@ export const StudentLobby: React.FC<StudentLobbyProps> = ({
           </div>
         </div>
       </header>
+
+      {pendingSubmissions.length > 0 && (
+        <div
+          role="status"
+          className="px-5 py-4 rounded-2xl bg-amber-50 border border-amber-300 flex flex-wrap items-center justify-between gap-3"
+        >
+          <p className="text-sm font-semibold text-amber-950">
+            {pendingSubmissions.map((p) => p.examTitle).join(', ')} cevapların
+            henüz gönderilemedi. Bu cihazda saklı duruyor.
+          </p>
+          <button
+            type="button"
+            disabled={sendingPending}
+            onClick={() => void sendPending()}
+            className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
+          >
+            {sendingPending ? 'Gönderiliyor...' : 'Tekrar gönder'}
+          </button>
+        </div>
+      )}
 
       {/* =================================================================== */}
       {/* BÖLME 1: BANA ATANAN SINAVLAR (YATAY KAYDIRMALI ŞERİT)              */}
