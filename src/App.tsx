@@ -491,7 +491,7 @@ const isTeacherOnly = profile?.role === 'teacher';
   return (
     <div className="min-h-screen bg-slate-100/70">
       {/* SADELEŞMİŞ SAAS ÜST GEZİNTİ ÇUBUĞU */}
-      <nav className="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-slate-200 px-6 py-3">
+      <nav className="md:sticky md:top-0 z-30 bg-white/90 backdrop-blur-md border-b border-slate-200 px-6 py-3">
         <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
           <button
             type="button"

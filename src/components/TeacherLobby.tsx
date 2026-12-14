@@ -1,12 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { supabase } from '../lib/supabase';
-import {
-  createExamFromPoolSelection,
-  fetchWizardOutcomeSummary,
-  pickWizardQuestionIds,
-  updateExamSettings,
-  type WizardOutcomeRow,
-} from '../services/adminService';
+import { updateExamSettings } from '../services/adminService';
 import {
   createClassroom,
   deleteClassroom,
@@ -15,7 +9,6 @@ import {
   removeStudentFromClassroom,
   setExamClassrooms,
 } from '../services/classroomService';
-import { fetchReviewerCount } from '../services/questionReviewService';
 import type { SmartboardPayload } from '../services/smartboardService';
 import type { ClassroomWithDetails } from '../types/classroom';
 import type { Exam, ExamStatus } from '../types/exam';
@@ -25,11 +18,8 @@ import {
   getExamScheduleState,
   toDatetimeLocalValue,
 } from '../utils/examSchedule';
-import {
-  CurriculumTimelineSelector,
-  type SubjectCurriculumSelection,
-} from './CurriculumTimelineSelector';
 import { ExamAttendanceDrawer } from './ExamAttendanceDrawer';
+import { ExamWizard } from './ExamWizard';
 import { SmartboardCodeModal } from './SmartboardCodeModal';
 
 interface TeacherLobbyProps {
@@ -45,7 +35,6 @@ interface TeacherLobbyProps {
 }
 
 type TeacherTab = 'EXAMS' | 'CLASSROOMS';
-type ExamPresetMode = 'CUSTOM' | 'SINGLE_SUBJECT' | 'LGS' | 'YKS';
 
 interface TeacherInviteRow {
   id: string;
@@ -62,25 +51,6 @@ interface CreateInviteRpcResponse {
   expires_at?: string;
   error?: string;
 }
-
-const GRADE_LEVELS = [5, 6, 7, 8, 9, 10, 11, 12];
-
-const LGS_SUBJECT_QUOTAS: Record<string, number> = {
-  Türkçe: 20,
-  // Anahtarlar havuzdaki ders adlarıyla (question_pool.subject) birebir aynı olmalı; sorular bu adla çekilir
-  'T.C. İnkılap Tarihi ve Atatürkçülük': 10,
-  'Din Kültürü ve Ahlak Bilgisi': 10,
-  İngilizce: 10,
-  Matematik: 20,
-  'Fen Bilimleri': 20,
-};
-
-const YKS_SUBJECT_QUOTAS: Record<string, number> = {
-  Türkçe: 40,
-  'Sosyal Bilimler': 20,
-  Matematik: 40,
-  'Fen Bilimleri': 20,
-};
 
 function getAssignedClassIds(ex: Exam): string[] {
   if (ex.assigned_classroom_ids && ex.assigned_classroom_ids.length > 0) {
@@ -162,31 +132,6 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
 
   // "+ Yeni Sınav Hazırla" çekmecesi
   const [showCreator, setShowCreator] = useState<boolean>(false);
-  // Havuz indirilmez: seçili sınıflar için kazanım özeti (veritabanında sayılır)
-  const [outcomeSummary, setOutcomeSummary] = useState<WizardOutcomeRow[]>([]);
-  const [loadingPool, setLoadingPool] = useState<boolean>(false);
-  const today = new Date().toISOString().slice(0, 10);
-  const [wizTitle, setWizTitle] = useState<string>('');
-  const [wizDate, setWizDate] = useState<string>(today);
-  const [wizPenalty, setWizPenalty] = useState<number>(0.333);
-  const [wizDuration, setWizDuration] = useState<number>(40);
-  const [wizAllowGuests, setWizAllowGuests] = useState<boolean>(true);
-  const [wizStartsAt, setWizStartsAt] = useState<string>('');
-  const [wizEndsAt, setWizEndsAt] = useState<string>('');
-  const [wizLevels, setWizLevels] = useState<number[]>([5]);
-  const [wizPresetMode, setWizPresetMode] = useState<ExamPresetMode>('CUSTOM');
-  const [wizSingleSubject, setWizSingleSubject] = useState<string>('');
-  const [wizStartWeek, setWizStartWeek] = useState<number>(1);
-  const [wizEndWeek, setWizEndWeek] = useState<number>(10);
-  const [wizClassIds, setWizClassIds] = useState<string[]>([]);
-  const [wizSubjectSelections, setWizSubjectSelections] = useState<
-    Record<string, SubjectCurriculumSelection>
-  >({});
-  const [creatingExam, setCreatingExam] = useState<boolean>(false);
-
-  // %10 soru değerlendirme kotası sayacı
-  const [myReviewCount, setMyReviewCount] = useState<number>(0);
-
   const loadClassrooms = useCallback(async () => {
     setLoadingRooms(true);
     try {
@@ -232,38 +177,6 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
     }
   }, [showInviteModal, loadTeacherInvites]);
 
-  useEffect(() => {
-    if (!showCreator) return;
-    fetchReviewerCount(teacherId)
-      .then((cnt) => setMyReviewCount(cnt))
-      .catch(() => setMyReviewCount(0));
-  }, [showCreator, teacherId]);
-
-  // Seçili sınıf seviyeleri değiştikçe kazanım özetini yeniden al
-  const wizLevelsKey = wizLevels.join(',');
-  useEffect(() => {
-    if (!showCreator) return;
-    let cancelled = false;
-    const grades = wizLevelsKey ? wizLevelsKey.split(',').map(Number) : [];
-    setLoadingPool(true);
-    fetchWizardOutcomeSummary(grades)
-      .then((data) => {
-        if (!cancelled) setOutcomeSummary(data);
-      })
-      .catch((err) => {
-        if (cancelled) return;
-        const msg =
-          err instanceof Error ? err.message : 'Soru havuzu yüklenemedi.';
-        setFeedback({ type: 'err', text: msg });
-      })
-      .finally(() => {
-        if (!cancelled) setLoadingPool(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [showCreator, wizLevelsKey]);
-
   const roomNameMap = useMemo(() => {
     const map = new Map<string, ClassroomWithDetails>();
     classrooms.forEach((c) => map.set(c.id, c));
@@ -288,117 +201,6 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
     () => classrooms.reduce((sum, c) => sum + c.members.length, 0),
     [classrooms]
   );
-
-  // Seviyeye göre filtrelenmiş sınıflar
-  const filteredClassroomsForWizard = useMemo(() => {
-    if (wizLevels.length === 0) return classrooms;
-    return classrooms.filter(
-      (c) => c.grade == null || wizLevels.includes(c.grade)
-    );
-  }, [classrooms, wizLevels]);
-
-  // Özet zaten seçili sınıf seviyelerine göre veritabanında süzülüp geliyor
-  const availableSubjects = useMemo(() => {
-    const set = new Set<string>();
-    outcomeSummary.forEach((o) => {
-      if (o.subject) set.add(o.subject);
-    });
-    return Array.from(set).sort((a, b) => a.localeCompare(b, 'tr'));
-  }, [outcomeSummary]);
-
-  // Tek ders modunda varsayılan dersi seç
-  useEffect(() => {
-    if (
-      wizPresetMode === 'SINGLE_SUBJECT' &&
-      !wizSingleSubject &&
-      availableSubjects.length > 0
-    ) {
-      setWizSingleSubject(availableSubjects[0]);
-    }
-  }, [wizPresetMode, wizSingleSubject, availableSubjects]);
-
-  const isQuestionCountLocked =
-    wizPresetMode === 'LGS' || wizPresetMode === 'YKS';
-
-  const visibleSubjectsForWizard = useMemo(() => {
-    if (wizPresetMode === 'LGS') return Object.keys(LGS_SUBJECT_QUOTAS);
-    if (wizPresetMode === 'YKS') return Object.keys(YKS_SUBJECT_QUOTAS);
-    if (wizPresetMode === 'SINGLE_SUBJECT') {
-      return wizSingleSubject ? [wizSingleSubject] : [];
-    }
-    return availableSubjects;
-  }, [wizPresetMode, wizSingleSubject, availableSubjects]);
-
-  const totalWizardQuestions = useMemo(
-    () =>
-      visibleSubjectsForWizard.reduce((sum, subject) => {
-        const count = wizSubjectSelections[subject]?.questionCount ?? 0;
-        return sum + (count > 0 ? count : 0);
-      }, 0),
-    [visibleSubjectsForWizard, wizSubjectSelections]
-  );
-
-  const requiredReviews = Math.ceil(totalWizardQuestions * 0.1);
-  const missingReviews = Math.max(0, requiredReviews - myReviewCount);
-  const isQuotaBlocked =
-    !isAdmin && totalWizardQuestions > 0 && missingReviews > 0;
-
-  const handleSelectPresetMode = (mode: ExamPresetMode) => {
-    setWizPresetMode(mode);
-    if (mode === 'LGS') {
-      setWizLevels([8]);
-      setWizPenalty(0.333);
-      setWizDuration(155);
-      const next: Record<string, SubjectCurriculumSelection> = {};
-      Object.entries(LGS_SUBJECT_QUOTAS).forEach(([subject, questionCount]) => {
-        next[subject] = {
-          subject,
-          questionCount,
-          allTopics: false,
-          excludedOutcomeCodes:
-            wizSubjectSelections[subject]?.excludedOutcomeCodes ?? [],
-        };
-      });
-      setWizSubjectSelections(next);
-    } else if (mode === 'YKS') {
-      setWizLevels([12]);
-      setWizPenalty(0.25);
-      setWizDuration(165);
-      const next: Record<string, SubjectCurriculumSelection> = {};
-      Object.entries(YKS_SUBJECT_QUOTAS).forEach(([subject, questionCount]) => {
-        next[subject] = {
-          subject,
-          questionCount,
-          allTopics: false,
-          excludedOutcomeCodes:
-            wizSubjectSelections[subject]?.excludedOutcomeCodes ?? [],
-        };
-      });
-      setWizSubjectSelections(next);
-    } else if (mode === 'SINGLE_SUBJECT') {
-      const targetSubject = wizSingleSubject || availableSubjects[0] || '';
-      setWizSingleSubject(targetSubject);
-      if (targetSubject) {
-        setWizSubjectSelections((prev) => ({
-          ...prev,
-          [targetSubject]: prev[targetSubject] ?? {
-            subject: targetSubject,
-            questionCount: 20,
-            allTopics: false,
-            excludedOutcomeCodes: [],
-          },
-        }));
-      }
-    }
-  };
-
-  const toggleWizardLevel = (level: number) => {
-    setWizLevels((prev) =>
-      prev.includes(level)
-        ? prev.filter((l) => l !== level)
-        : [...prev, level].sort((a, b) => a - b)
-    );
-  };
 
   // =========================================================================
   // ORTAK AKSİYONLAR
@@ -604,92 +406,14 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
     }
   };
 
-  // Havuzdan müfredat aralığına (startWeek – endWeek) göre dengeli sınav derleme
-  const handleCreateExamFromWizard = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!wizTitle.trim() || totalWizardQuestions === 0 || isQuotaBlocked) return;
-
-    const startsIso = fromDatetimeLocalValue(wizStartsAt);
-    const endsIso = fromDatetimeLocalValue(wizEndsAt);
-    if (startsIso && endsIso && new Date(endsIso) <= new Date(startsIso)) {
-      setFeedback({
-        type: 'err',
-        text: 'Bitiş saati başlangıç saatinden sonra olmalıdır.',
-      });
-      return;
-    }
-
-    setCreatingExam(true);
-    setFeedback(null);
-    try {
-      const selectedIds: string[] = [];
-
-      // Sorular veritabanında rastgele seçilir: ders kaç bin soru olursa olsun
-      // havuz istemciye indirilmez, 1000 satır sınırına takılmaz.
-      for (const subject of visibleSubjectsForWizard) {
-        const sel = wizSubjectSelections[subject];
-        if (!sel || sel.questionCount <= 0) continue;
-
-        const picked = await pickWizardQuestionIds({
-          subject,
-          count: sel.questionCount,
-          grades: wizLevels,
-          startWeek: wizStartWeek,
-          endWeek: wizEndWeek,
-          allTopics: sel.allTopics,
-          excludedOutcomeCodes: sel.excludedOutcomeCodes,
-        });
-        selectedIds.push(...picked);
-      }
-
-      if (selectedIds.length === 0) {
-        throw new Error(
-          'Seçili hafta aralığı ve ders kriterlerine uygun soru havuzda bulunamadı.'
-        );
-      }
-
-      const validAssignedClasses = wizClassIds.filter((cid) =>
-        filteredClassroomsForWizard.some((c) => c.id === cid)
-      );
-
-      const newExamId = await createExamFromPoolSelection({
-        title: wizTitle,
-        examDate: wizDate,
-        wrongPenaltyRatio: wizPenalty,
-        examScope: validAssignedClasses.length > 0 ? 'CLASSROOM' : 'NATIONAL',
-        allowGuests: wizAllowGuests,
-        status: 'PUBLISHED',
-        showSolutionsAfterFinish: true,
-        durationMinutes: wizDuration,
-        startsAt: startsIso,
-        endsAt: endsIso,
-        questionIds: selectedIds,
-        ownerId: teacherId,
-      });
-
-      if (validAssignedClasses.length > 0) {
-        await setExamClassrooms(newExamId, validAssignedClasses);
-      }
-
-      setWizTitle('');
-      setWizClassIds([]);
-      setWizStartsAt('');
-      setWizEndsAt('');
-      setWizSubjectSelections({});
-      setShowCreator(false);
-      setActiveTab('EXAMS');
-      setFeedback({
-        type: 'ok',
-        text: `Yeni sınav (${selectedIds.length} soru) oluşturuldu ve sınav kodun hazırlandı!`,
-      });
-      await onExamsChanged(newExamId);
-    } catch (err) {
-      const msg =
-        err instanceof Error ? err.message : 'Sınav oluşturulamadı.';
-      setFeedback({ type: 'err', text: msg });
-    } finally {
-      setCreatingExam(false);
-    }
+  const handleExamCreated = async (examId: string, questionCount: number) => {
+    setShowCreator(false);
+    setActiveTab('EXAMS');
+    setFeedback({
+      type: 'ok',
+      text: `Yeni sınav (${questionCount} soru) yayınlandı, sınav kodu hazır.`,
+    });
+    await onExamsChanged(examId);
   };
 
   return (
@@ -768,358 +492,15 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
         </div>
       )}
 
-      {/* AÇILIR "+ YENİ SINAV HAZIRLA" ÇEKMECESİ */}
+      {/* ADIM ADIM SINAV HAZIRLAMA */}
       {showCreator && (
-        <section className="bg-white p-6 rounded-2xl border-2 border-emerald-400 shadow-lg space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
-            <div>
-              <h2 className="text-lg font-extrabold text-slate-900">
-                Yeni Sınav Hazırla
-              </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Seviye, sınav modu ve müfredat aralığını seçerek saniyeler
-                içinde dengeli deneme üret.
-              </p>
-            </div>
-            {isAdmin && (
-              <button
-                type="button"
-                onClick={onOpenJsonImport}
-                className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer"
-              >
-                + JSON Dosyasıyla Sınav Yükle →
-              </button>
-            )}
-          </div>
-
-          <form onSubmit={handleCreateExamFromWizard} className="space-y-5">
-            {/* 1. TEMEL BİLGİLER */}
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
-              <div className="md:col-span-2">
-                <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
-                  Sınav Başlığı
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="Örn: 5. Sınıf Kasım Sonu Genel Denemesi"
-                  value={wizTitle}
-                  onChange={(e) => setWizTitle(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm font-medium focus:border-indigo-500 focus:outline-none"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
-                  Tarih
-                </label>
-                <input
-                  type="date"
-                  value={wizDate}
-                  onChange={(e) => setWizDate(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
-                    Götürme
-                  </label>
-                  <select
-                    value={wizPenalty}
-                    onChange={(e) => setWizPenalty(Number(e.target.value))}
-                    className="w-full rounded-xl border border-slate-300 bg-white px-2 py-2 text-xs font-bold"
-                  >
-                    <option value={0.333}>3Y 1D</option>
-                    <option value={0.25}>4Y 1D</option>
-                    <option value={0}>Yok</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
-                    Süre (dk)
-                  </label>
-                  <input
-                    type="number"
-                    min={5}
-                    max={240}
-                    value={wizDuration}
-                    onChange={(e) => setWizDuration(Number(e.target.value))}
-                    className="w-full rounded-xl border border-slate-300 px-2.5 py-2 text-xs font-bold"
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* 2. SINAV MODU + SEVİYE SEÇİMİ */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
-                <span className="text-xs font-extrabold text-slate-700 block">
-                  Sınav Modu
-                </span>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  {(
-                    [
-                      { id: 'CUSTOM', label: 'Özelleştir' },
-                      { id: 'SINGLE_SUBJECT', label: 'Tek Ders' },
-                      { id: 'LGS', label: 'LGS (Sabit)' },
-                      { id: 'YKS', label: 'YKS (Sabit)' },
-                    ] as { id: ExamPresetMode; label: string }[]
-                  ).map((m) => (
-                    <button
-                      key={m.id}
-                      type="button"
-                      onClick={() => handleSelectPresetMode(m.id)}
-                      className={`py-2 px-2.5 rounded-xl border text-xs font-extrabold cursor-pointer transition-all ${
-                        wizPresetMode === m.id
-                          ? 'bg-indigo-600 border-indigo-600 text-white shadow-xs'
-                          : 'bg-white border-slate-300 text-slate-700 hover:border-indigo-400'
-                      }`}
-                    >
-                      {m.label}
-                    </button>
-                  ))}
-                </div>
-
-                {wizPresetMode === 'SINGLE_SUBJECT' && (
-                  <div className="pt-1">
-                    <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">
-                      Ders Seçimi
-                    </label>
-                    <select
-                      value={wizSingleSubject}
-                      onChange={(e) => setWizSingleSubject(e.target.value)}
-                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-800"
-                    >
-                      {availableSubjects.length === 0 ? (
-                        <option value="">Bu seviyede ders bulunamadı</option>
-                      ) : (
-                        availableSubjects.map((sub) => (
-                          <option key={sub} value={sub}>
-                            {sub}
-                          </option>
-                        ))
-                      )}
-                    </select>
-                  </div>
-                )}
-              </div>
-
-              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-extrabold text-slate-700">
-                    Katılacak Seviyeler
-                  </span>
-                  <span className="text-[10px] text-slate-500 font-semibold">
-                    Sınıfları ve dersleri filtreler
-                  </span>
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {GRADE_LEVELS.map((lvl) => {
-                    const active = wizLevels.includes(lvl);
-                    return (
-                      <button
-                        key={lvl}
-                        type="button"
-                        onClick={() => toggleWizardLevel(lvl)}
-                        className={`px-3 py-1.5 rounded-lg border text-xs font-extrabold cursor-pointer transition-all ${
-                          active
-                            ? 'bg-slate-900 border-slate-900 text-white'
-                            : 'bg-white border-slate-300 text-slate-600 hover:border-slate-400'
-                        }`}
-                      >
-                        {lvl}. Sınıf
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-
-            {/* 3. MÜFREDAT ZAMAN ÇİZELGESİ VE DİKEY DERS KARTLARI */}
-            {loadingPool ? (
-              <p className="text-xs text-slate-500 py-6 text-center">
-                Soru havuzu yükleniyor...
-              </p>
-            ) : (
-              <CurriculumTimelineSelector
-                outcomes={outcomeSummary}
-                startWeek={wizStartWeek}
-                endWeek={wizEndWeek}
-                onRangeChange={(nextStart, nextEnd) => {
-                  setWizStartWeek(nextStart);
-                  setWizEndWeek(nextEnd);
-                }}
-                subjectSelections={wizSubjectSelections}
-                onSubjectSelectionChange={(subject, next) =>
-                  setWizSubjectSelections((prev) => ({
-                    ...prev,
-                    [subject]: next,
-                  }))
-                }
-                isQuestionCountLocked={isQuestionCountLocked}
-                visibleSubjects={visibleSubjectsForWizard}
-              />
-            )}
-
-            {/* 4. OPSİYONEL ZAMANLI SINAV PENCERESİ */}
-            <div className="p-4 rounded-xl bg-indigo-50/60 border border-indigo-200/80 space-y-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-extrabold text-indigo-950">
-                  Zamanlı Sınav Penceresi (Başlangıç – Bitiş)
-                </span>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const p = getTonightPreset();
-                      setWizStartsAt(p.start);
-                      setWizEndsAt(p.end);
-                      setWizDuration(40);
-                    }}
-                    className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold cursor-pointer"
-                  >
-                    ⚡ Bu Akşam 20:00 – 20:40
-                  </button>
-                  {(wizStartsAt || wizEndsAt) && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setWizStartsAt('');
-                        setWizEndsAt('');
-                      }}
-                      className="px-2 py-1 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-700 text-[11px] font-bold cursor-pointer"
-                    >
-                      Temizle
-                    </button>
-                  )}
-                </div>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[10px] font-bold text-slate-600 uppercase mb-1">
-                    Başlangıç Tarihi & Saati
-                  </label>
-                  <input
-                    type="datetime-local"
-                    value={wizStartsAt}
-                    onChange={(e) => setWizStartsAt(e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[10px] font-bold text-slate-600 uppercase mb-1">
-                    Bitiş Tarihi & Saati (Otomatik Kapanış)
-                  </label>
-                  <input
-                    type="datetime-local"
-                    value={wizEndsAt}
-                    onChange={(e) => setWizEndsAt(e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold"
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* 5. SEVİYEYE GÖRE FİLTRELENMİŞ SINIF ATAMASI */}
-            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-extrabold text-slate-700">
-                  Hangi Sınıflarına Atansın?{' '}
-                  <span className="font-normal text-slate-500">
-                    (Seçili seviyelere göre filtrelenir; boş bırakılırsa Türkiye
-                    Geneli açılır)
-                  </span>
-                </span>
-                <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={wizAllowGuests}
-                    onChange={(e) => setWizAllowGuests(e.target.checked)}
-                    className="accent-indigo-600"
-                  />
-                  Misafir (Gölge) katılıma açık
-                </label>
-              </div>
-
-              {filteredClassroomsForWizard.length > 0 ? (
-                <div className="flex flex-wrap gap-2">
-                  {filteredClassroomsForWizard.map((c) => {
-                    const checked = wizClassIds.includes(c.id);
-                    return (
-                      <button
-                        key={c.id}
-                        type="button"
-                        onClick={() =>
-                          setWizClassIds((prev) =>
-                            checked
-                              ? prev.filter((id) => id !== c.id)
-                              : [...prev, c.id]
-                          )
-                        }
-                        className={`px-3 py-1.5 rounded-lg border text-xs font-bold cursor-pointer transition-all ${
-                          checked
-                            ? 'bg-indigo-600 border-indigo-600 text-white'
-                            : 'bg-white border-slate-300 text-slate-700 hover:border-indigo-400'
-                        }`}
-                      >
-                        {checked ? '✓ ' : '+ '}
-                        {c.name}
-                      </button>
-                    );
-                  })}
-                </div>
-              ) : (
-                <p className="text-xs text-slate-400">
-                  Seçili seviyede kayıtlı sınıfın yok; sınav Türkiye Geneli
-                  olarak açılacak.
-                </p>
-              )}
-            </div>
-
-            {/* %10 SORU DEĞERLENDİRME KOTASI UYARISI */}
-            {isQuotaBlocked && (
-              <div className="p-4 rounded-xl bg-amber-50 border border-amber-300 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="space-y-0.5 text-xs text-amber-950">
-                  <p className="font-extrabold">
-                    Soru Kalite Kotası: {myReviewCount} / {requiredReviews} soru
-                    değerlendirildi
-                  </p>
-                  <p className="text-amber-900">
-                    {totalWizardQuestions} soruluk sınav oluşturabilmek için en
-                    az <strong>{requiredReviews}</strong> soru (%10)
-                    değerlendirmiş olman gerekiyor. Şu an{' '}
-                    <strong>{missingReviews} soru</strong> daha incelemen
-                    yeterli.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => window.location.assign('/inceleme')}
-                  className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black cursor-pointer shrink-0 transition-colors"
-                >
-                  Soru İncele ({missingReviews} Soru) →
-                </button>
-              </div>
-            )}
-
-            <div className="flex justify-end pt-1">
-              <button
-                type="submit"
-                disabled={
-                  creatingExam ||
-                  !wizTitle.trim() ||
-                  totalWizardQuestions === 0 ||
-                  isQuotaBlocked
-                }
-                className="px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 text-white text-xs sm:text-sm font-bold cursor-pointer"
-              >
-                {creatingExam
-                  ? 'Derleniyor...'
-                  : `Sınavı Oluştur ve Yayınla (${totalWizardQuestions} Soru)`}
-              </button>
-            </div>
-          </form>
-        </section>
+        <ExamWizard
+          teacherId={teacherId}
+          classrooms={classrooms}
+          onClose={() => setShowCreator(false)}
+          onCreated={handleExamCreated}
+          onOpenJsonImport={isAdmin ? onOpenJsonImport : undefined}
+        />
       )}
 
       {/* TEMİZ SEKMELİ GEZİNTİ ÇUBUĞU */}
@@ -1385,10 +766,6 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
               <option value="6">6. Sınıf</option>
               <option value="7">7. Sınıf</option>
               <option value="8">8. Sınıf (LGS)</option>
-              <option value="9">9. Sınıf</option>
-              <option value="10">10. Sınıf</option>
-              <option value="11">11. Sınıf</option>
-              <option value="12">12. Sınıf (YKS)</option>
             </select>
             <button
               type="submit"

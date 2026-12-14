@@ -1,17 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import type { PoolQuestion } from '../types/exam';
 import type { WizardOutcomeRow } from '../services/adminService';
-
-export type PoolQuestionWithWeek = PoolQuestion & {
-  curriculum_week?: number | null;
-};
-
-export interface SubjectCurriculumSelection {
-  subject: string;
-  questionCount: number;
-  allTopics: boolean;
-  excludedOutcomeCodes: string[];
-}
+import {
+  ACADEMIC_MONTHS,
+  TOTAL_WEEKS,
+  getMonthForWeek,
+  type MonthSegment,
+} from '../utils/examWizard';
 
 interface CurriculumTimelineSelectorProps {
   /** Havuzun kazanım özeti (veritabanında sayılır; havuz indirilmez) */
@@ -19,43 +13,11 @@ interface CurriculumTimelineSelectorProps {
   startWeek: number;
   endWeek: number;
   onRangeChange: (startWeek: number, endWeek: number) => void;
-  subjectSelections: Record<string, SubjectCurriculumSelection>;
-  onSubjectSelectionChange: (
-    subject: string,
-    next: SubjectCurriculumSelection
-  ) => void;
-  isQuestionCountLocked: boolean;
-  visibleSubjects?: string[];
+  /** Ders adı → kapsamdan çıkarılan kazanım kodları */
+  excludedOutcomes: Record<string, string[]>;
+  onExcludedChange: (subject: string, codes: string[]) => void;
+  subjects: string[];
 }
-
-interface MonthSegment {
-  label: string;
-  shortLabel: string;
-  startWeek: number;
-  endWeek: number;
-  weight: number; // Eylül ve Haziran: 0.5 (2 hafta), diğerleri: 1 (4 hafta)
-}
-
-const ACADEMIC_MONTHS: MonthSegment[] = [
-  { label: 'Eylül', shortLabel: 'Eyl', startWeek: 1, endWeek: 2, weight: 0.5 },
-  { label: 'Ekim', shortLabel: 'Eki', startWeek: 3, endWeek: 6, weight: 1 },
-  { label: 'Kasım', shortLabel: 'Kas', startWeek: 7, endWeek: 10, weight: 1 },
-  { label: 'Aralık', shortLabel: 'Ara', startWeek: 11, endWeek: 14, weight: 1 },
-  { label: 'Ocak', shortLabel: 'Oca', startWeek: 15, endWeek: 18, weight: 1 },
-  { label: 'Şubat', shortLabel: 'Şub', startWeek: 19, endWeek: 22, weight: 1 },
-  { label: 'Mart', shortLabel: 'Mar', startWeek: 23, endWeek: 26, weight: 1 },
-  { label: 'Nisan', shortLabel: 'Nis', startWeek: 27, endWeek: 30, weight: 1 },
-  { label: 'Mayıs', shortLabel: 'May', startWeek: 31, endWeek: 34, weight: 1 },
-  {
-    label: 'Haziran',
-    shortLabel: 'Haz',
-    startWeek: 35,
-    endWeek: 36,
-    weight: 0.5,
-  },
-];
-
-const TOTAL_WEEKS = 36;
 
 interface OutcomeSummary {
   outcome_code: string;
@@ -65,13 +27,6 @@ interface OutcomeSummary {
   questionCount: number;
 }
 
-function getMonthForWeek(week: number): MonthSegment {
-  return (
-    ACADEMIC_MONTHS.find((m) => week >= m.startWeek && week <= m.endWeek) ??
-    ACADEMIC_MONTHS[0]
-  );
-}
-
 export const CurriculumTimelineSelector: React.FC<
   CurriculumTimelineSelectorProps
 > = ({
@@ -79,14 +34,10 @@ export const CurriculumTimelineSelector: React.FC<
   startWeek,
   endWeek,
   onRangeChange,
-  subjectSelections,
-  onSubjectSelectionChange,
-  isQuestionCountLocked,
-  visibleSubjects,
+  excludedOutcomes,
+  onExcludedChange,
+  subjects,
 }) => {
-  const [hoveredOutcome, setHoveredOutcome] = useState<OutcomeSummary | null>(
-    null
-  );
   const [draggingHandle, setDraggingHandle] = useState<'start' | 'end' | null>(
     null
   );
@@ -154,7 +105,7 @@ export const CurriculumTimelineSelector: React.FC<
 
     for (const o of outcomes) {
       const subject = o.subject || 'Genel';
-      if (visibleSubjects && !visibleSubjects.includes(subject)) continue;
+      if (!subjects.includes(subject)) continue;
 
       let outcomeMap = subjectMap.get(subject);
       if (!outcomeMap) {
@@ -192,16 +143,7 @@ export const CurriculumTimelineSelector: React.FC<
       );
     }
     return result;
-  }, [outcomes, visibleSubjects]);
-
-  const subjects = useMemo(() => {
-    if (visibleSubjects && visibleSubjects.length > 0) {
-      return visibleSubjects;
-    }
-    return Array.from(outcomesBySubject.keys()).sort((a, b) =>
-      a.localeCompare(b, 'tr')
-    );
-  }, [outcomesBySubject, visibleSubjects]);
+  }, [outcomes, subjects]);
 
   const leftPercent = ((startWeek - 1) / TOTAL_WEEKS) * 100;
   const widthPercent = ((endWeek - startWeek + 1) / TOTAL_WEEKS) * 100;
@@ -234,27 +176,18 @@ export const CurriculumTimelineSelector: React.FC<
     onRangeChange(m.startWeek, m.endWeek);
   };
 
-  const getSelection = (subject: string): SubjectCurriculumSelection =>
-    subjectSelections[subject] ?? {
+  const toggleOutcome = (subject: string, code: string) => {
+    const current = excludedOutcomes[subject] ?? [];
+    onExcludedChange(
       subject,
-      questionCount: 0,
-      allTopics: false,
-      excludedOutcomeCodes: [],
-    };
-
-  const handleToggleOutcome = (subject: string, code: string) => {
-    const current = getSelection(subject);
-    const isExcluded = current.excludedOutcomeCodes.includes(code);
-    onSubjectSelectionChange(subject, {
-      ...current,
-      excludedOutcomeCodes: isExcluded
-        ? current.excludedOutcomeCodes.filter((c) => c !== code)
-        : [...current.excludedOutcomeCodes, code],
-    });
+      current.includes(code)
+        ? current.filter((c) => c !== code)
+        : [...current, code]
+    );
   };
 
   return (
-    <div className="p-4 sm:p-5 rounded-2xl bg-slate-50 border border-slate-200 space-y-4">
+    <div className="space-y-5">
       {/* 1. MÜFREDAT ZAMAN ÇİZELGESİ BARI */}
       <div className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -454,161 +387,66 @@ export const CurriculumTimelineSelector: React.FC<
         </div>
       </div>
 
-      {/* HOVER KAZANIM METNİ BİLGİ ŞERİDİ */}
-      <div className="min-h-[2.25rem] px-3.5 py-2 rounded-xl bg-white border border-indigo-100 flex items-center justify-between gap-2 text-xs">
-        {hoveredOutcome ? (
-          <>
-            <div className="min-w-0">
-              <span className="font-mono font-black text-indigo-800 mr-2">
-                {hoveredOutcome.outcome_code}
-              </span>
-              <span className="font-semibold text-slate-800">
-                {hoveredOutcome.outcome_title}
-              </span>
-            </div>
-            <span className="shrink-0 text-[11px] font-bold text-indigo-700">
-              {hoveredOutcome.questionCount} soru • {hoveredOutcome.minWeek}.
-              hafta
-            </span>
-          </>
-        ) : (
-          <span className="text-[11px] text-slate-500 font-medium">
-            Uçlardaki tutamaçları sürükleyerek tarih aralığını daraltıp
-            genişletebilir, kazanım koduna tıklayarak kapsamdan çıkarabilirsin.
-          </span>
-        )}
-      </div>
+      {/* 2. DERSLERİN KAZANIMLARI (kapalı gelir, isteyen açar) */}
+      <div className="space-y-2">
+        {subjects.map((subject) => {
+          const excluded = excludedOutcomes[subject] ?? [];
+          const visibleOutcomes = (outcomesBySubject.get(subject) ?? []).filter(
+            (o) => o.minWeek >= startWeek && o.minWeek <= endWeek
+          );
+          const activeCount = visibleOutcomes.filter(
+            (o) => !excluded.includes(o.outcome_code)
+          ).length;
 
-      {/* 2. DİKEY DERS KARTLARI */}
-      {subjects.length === 0 ? (
-        <div className="p-6 rounded-xl border border-dashed border-slate-300 bg-white text-center text-xs text-slate-500">
-          Seçili seviye/kapsam için havuzda henüz ders bulunmuyor.
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
-          {subjects.map((subject) => {
-            const sel = getSelection(subject);
-            const allOutcomes = outcomesBySubject.get(subject) ?? [];
-            const visibleOutcomes = sel.allTopics
-              ? allOutcomes
-              : allOutcomes.filter(
-                  (o) => o.minWeek >= startWeek && o.minWeek <= endWeek
-                );
-
-            const activeOutcomes = visibleOutcomes.filter(
-              (o) => !sel.excludedOutcomeCodes.includes(o.outcome_code)
-            );
-            const maxAvailableQuestions = activeOutcomes.reduce(
-              (sum, o) => sum + o.questionCount,
-              0
-            );
-
-            return (
-              <div
-                key={subject}
-                className="bg-white rounded-2xl border border-slate-200 shadow-xs flex flex-col overflow-hidden"
-              >
-                {/* KART ÜSTÜ: DERS ADI + SORU SAYISI + TÜM KONULAR */}
-                <div className="p-3.5 bg-slate-900 text-white space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <h4 className="text-xs font-extrabold truncate">
-                      {subject}
-                    </h4>
-                    <div className="flex items-center gap-1 shrink-0">
-                      <input
-                        type="number"
-                        min={0}
-                        max={Math.max(maxAvailableQuestions, sel.questionCount)}
-                        readOnly={isQuestionCountLocked}
-                        value={sel.questionCount}
-                        onChange={(e) =>
-                          onSubjectSelectionChange(subject, {
-                            ...sel,
-                            questionCount: Math.max(
-                              0,
-                              Number(e.target.value) || 0
-                            ),
-                          })
-                        }
-                        className={`w-14 rounded-lg px-2 py-1 text-xs font-black text-center ${
-                          isQuestionCountLocked
-                            ? 'bg-slate-800 text-indigo-200 border border-slate-700 cursor-not-allowed'
-                            : 'bg-white text-slate-900 border border-indigo-400 focus:outline-none'
-                        }`}
-                        title={
-                          isQuestionCountLocked
-                            ? 'Resmî sınav modunda soru sayısı kilitlidir'
-                            : 'Bu dersten sorulacak soru sayısı'
-                        }
-                      />
-                      <span className="text-[10px] text-slate-300 font-bold">
-                        soru
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center justify-between text-[11px]">
-                    <label className="inline-flex items-center gap-1.5 cursor-pointer select-none text-slate-200 font-semibold">
+          return (
+            <details
+              key={subject}
+              className="group bg-white rounded-xl border border-slate-200 overflow-hidden"
+            >
+              <summary className="px-4 py-3 flex items-center justify-between gap-3 cursor-pointer select-none list-none [&::-webkit-details-marker]:hidden">
+                <span className="text-sm font-bold text-slate-900">
+                  {subject}
+                </span>
+                <span className="text-xs font-semibold text-slate-500 shrink-0">
+                  {activeCount === visibleOutcomes.length
+                    ? `${activeCount} kazanım`
+                    : `${activeCount} / ${visibleOutcomes.length} kazanım`}
+                  <span className="ml-2 inline-block text-slate-400 transition-transform group-open:rotate-180">
+                    ▾
+                  </span>
+                </span>
+              </summary>
+              <div className="max-h-72 overflow-y-auto border-t border-slate-100 divide-y divide-slate-100">
+                {visibleOutcomes.length === 0 ? (
+                  <p className="text-xs text-slate-500 text-center py-4">
+                    Bu aralıkta kazanım yok.
+                  </p>
+                ) : (
+                  visibleOutcomes.map((o) => (
+                    <label
+                      key={o.outcome_code}
+                      className="flex items-start gap-3 px-4 py-2.5 cursor-pointer hover:bg-slate-50"
+                    >
                       <input
                         type="checkbox"
-                        checked={sel.allTopics}
-                        onChange={(e) =>
-                          onSubjectSelectionChange(subject, {
-                            ...sel,
-                            allTopics: e.target.checked,
-                          })
-                        }
-                        className="accent-emerald-400"
+                        checked={!excluded.includes(o.outcome_code)}
+                        onChange={() => toggleOutcome(subject, o.outcome_code)}
+                        className="mt-0.5 accent-indigo-600 shrink-0"
                       />
-                      Tüm Konular
+                      <span className="min-w-0 text-xs text-slate-700 leading-relaxed">
+                        <span className="font-mono font-bold text-indigo-700 mr-1.5">
+                          {o.outcome_code}
+                        </span>
+                        {o.outcome_title}
+                      </span>
                     </label>
-                    <span className="text-[10px] text-slate-400 font-bold">
-                      Havuz: {maxAvailableQuestions}
-                    </span>
-                  </div>
-                </div>
-
-                {/* KART GÖVDESİ: SADECE KAZANIM KODLARI */}
-                <div className="p-3 flex-1 max-h-52 overflow-y-auto">
-                  {visibleOutcomes.length === 0 ? (
-                    <p className="text-[11px] text-slate-400 text-center py-4">
-                      {startWeek}–{endWeek}. haftalar arasında kazanım yok.
-                    </p>
-                  ) : (
-                    <div className="flex flex-wrap gap-1.5">
-                      {visibleOutcomes.map((o) => {
-                        const isExcluded = sel.excludedOutcomeCodes.includes(
-                          o.outcome_code
-                        );
-                        return (
-                          <button
-                            key={o.outcome_code}
-                            type="button"
-                            onMouseEnter={() => setHoveredOutcome(o)}
-                            onMouseLeave={() => setHoveredOutcome(null)}
-                            onFocus={() => setHoveredOutcome(o)}
-                            onClick={() =>
-                              handleToggleOutcome(subject, o.outcome_code)
-                            }
-                            title={`${o.outcome_title} (${o.questionCount} soru)`}
-                            className={`font-mono text-[11px] font-bold px-2 py-1 rounded-lg border cursor-pointer transition-all ${
-                              isExcluded
-                                ? 'bg-slate-100 border-slate-200 text-slate-400 line-through'
-                                : 'bg-indigo-50 border-indigo-200 text-indigo-800 hover:bg-indigo-100'
-                            }`}
-                          >
-                            {o.outcome_code}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
+                  ))
+                )}
               </div>
-            );
-          })}
-        </div>
-      )}
+            </details>
+          );
+        })}
+      </div>
     </div>
   );
 };
