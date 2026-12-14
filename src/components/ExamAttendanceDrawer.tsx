@@ -19,6 +19,8 @@ import {
 interface ExamAttendanceDrawerProps {
   exam: Exam;
   assignedClassrooms: ClassroomWithDetails[];
+  /** Sınavı yalnızca hazırlayan öğretmen ve yönetici erken başlatabilir */
+  canStart: boolean;
   onClose: () => void;
   onExamStartedEarly?: () => Promise<void>;
 }
@@ -26,6 +28,7 @@ interface ExamAttendanceDrawerProps {
 export const ExamAttendanceDrawer: React.FC<ExamAttendanceDrawerProps> = ({
   exam,
   assignedClassrooms,
+  canStart,
   onClose,
   onExamStartedEarly,
 }) => {
@@ -282,7 +285,7 @@ export const ExamAttendanceDrawer: React.FC<ExamAttendanceDrawerProps> = ({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            {isWaitingMode && (
+            {isWaitingMode && canStart && (
               <button
                 type="button"
                 disabled={startingNow}

@@ -197,6 +197,10 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
     });
   }, [exams, isAdmin, teacherId, myClassroomIds]);
 
+  // Sınıfına atanmış ama başkasının hazırladığı sınavı öğretmen değiştiremez
+  // (veritabanı kuralı da aynı: supabase/sql/2026-12-14_sinav_sahipligi.sql)
+  const canManageExam = (ex: Exam) => isAdmin || ex.owner_id === teacherId;
+
   const totalStudents = useMemo(
     () => classrooms.reduce((sum, c) => sum + c.members.length, 0),
     [classrooms]
@@ -544,8 +548,7 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {visibleExams.map((ex) => {
               const assignedIds = getAssignedClassIds(ex);
-              // Sınıfına atanmış ama başkasının hazırladığı sınavın ayarı kapalı
-              const canManage = isAdmin || ex.owner_id === teacherId;
+              const canManage = canManageExam(ex);
               const status = (ex.status ?? 'PUBLISHED').toUpperCase();
               const scheduleLabel = formatScheduleWindow(
                 ex.starts_at,
@@ -1239,6 +1242,7 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
           assignedClassrooms={classrooms.filter((c) =>
             getAssignedClassIds(attendanceExam).includes(c.id)
           )}
+          canStart={canManageExam(attendanceExam)}
           onClose={() => setAttendanceExam(null)}
           onExamStartedEarly={() => onExamsChanged()}
         />
