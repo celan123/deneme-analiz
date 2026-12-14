@@ -22,7 +22,6 @@ export interface StudentEnrolledClassroom {
   classroom_id: string;
   name: string;
   grade: number | null;
-  invite_code: string;
   teacher_name: string;
   joined_at: string;
 }

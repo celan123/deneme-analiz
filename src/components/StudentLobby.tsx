@@ -111,7 +111,7 @@ export const StudentLobby: React.FC<StudentLobbyProps> = ({
     setLoadingMeta(true);
     try {
       const [classesData, attemptsData] = await Promise.all([
-        fetchStudentClassrooms(studentId),
+        fetchStudentClassrooms(),
         fetchStudentCompletedExams(studentId),
       ]);
       setEnrolledClasses(classesData);
@@ -404,7 +404,7 @@ export const StudentLobby: React.FC<StudentLobbyProps> = ({
     setJoiningClass(true);
     setClassMsg(null);
     try {
-      const { classroomName } = await joinClassroomByCode(classCode, studentId);
+      const { classroomName } = await joinClassroomByCode(classCode);
       setClassCode('');
       setClassMsg({
         type: 'ok',

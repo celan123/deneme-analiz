@@ -221,81 +221,48 @@ export async function assignExamToClassroom(
  * Öğrenci davet koduyla öğretmenin sınıfına katılır.
  */
 export async function joinClassroomByCode(
-  rawCode: string,
-  studentId: string
+  rawCode: string
 ): Promise<{ classroomName: string }> {
   if (!supabase) throw new Error('Supabase bağlantısı hazır değil.');
 
   const code = toAsciiUpper(rawCode.trim()).replace(/\s+/g, '-');
   if (!code) throw new Error('Lütfen geçerli bir davet kodu gir.');
 
-  const { data: room, error: findErr } = await supabase
-    .from('classrooms')
-    .select('id, name')
-    .eq('invite_code', code)
-    .maybeSingle();
+  // Sınıf listesi öğrenciye kapalı; kodu sunucu denetler ve kaydı o ekler
+  const { data, error } = await supabase.rpc('join_classroom_by_code', {
+    p_code: code,
+  });
+  if (error) throw error;
 
-  if (findErr) throw findErr;
-  if (!room) {
+  const result = data as {
+    status: 'joined' | 'already_member' | 'not_found';
+    name?: string;
+  };
+  if (result.status === 'not_found') {
     throw new Error(
       `"${code}" koduna ait bir sınıf bulunamadı. Kodu kontrol et.`
     );
   }
-
-  const { error: joinErr } = await supabase.from('classroom_members').insert({
-    classroom_id: room.id,
-    student_id: studentId,
-  });
-
-  if (joinErr) {
-    if (joinErr.code === '23505') {
-      throw new Error(`"${room.name}" sınıfına zaten kayıtlısın.`);
-    }
-    throw joinErr;
+  if (result.status === 'already_member') {
+    throw new Error(`"${result.name}" sınıfına zaten kayıtlısın.`);
   }
 
-  return { classroomName: room.name };
+  return { classroomName: result.name ?? code };
 }
 
 /**
- * Öğrencinin kayıtlı olduğu sınıfları listeler.
+ * Giriş yapan öğrencinin sınıflarını öğretmen adıyla listeler.
  */
-export async function fetchStudentClassrooms(
-  studentId: string
-): Promise<StudentEnrolledClassroom[]> {
+export async function fetchStudentClassrooms(): Promise<
+  StudentEnrolledClassroom[]
+> {
   if (!supabase) throw new Error('Supabase bağlantısı hazır değil.');
 
-  const { data, error } = await supabase
-    .from('classroom_members')
-    .select(
-      'classroom_id, joined_at, room:classrooms!classroom_members_classroom_id_fkey(name, grade, invite_code, teacher:profiles!classrooms_teacher_id_fkey(full_name))'
-    )
-    .eq('student_id', studentId)
-    .order('joined_at', { ascending: false });
-
+  const { data, error } = await supabase.rpc('get_my_classrooms');
   if (error) throw error;
-
-  const result: StudentEnrolledClassroom[] = [];
-  for (const row of data ?? []) {
-    const rawRoom = Array.isArray(row.room) ? row.room[0] : row.room;
-    if (!rawRoom) continue;
-    const rawTeacher = Array.isArray(rawRoom.teacher)
-      ? rawRoom.teacher[0]
-      : rawRoom.teacher;
-
-    result.push({
-      classroom_id: row.classroom_id,
-      name: rawRoom.name,
-      grade: rawRoom.grade ?? null,
-      invite_code: rawRoom.invite_code,
-      teacher_name: rawTeacher?.full_name ?? 'Öğretmen',
-      joined_at: row.joined_at,
-    });
-  }
-  
-
-  return result;
+  return (data ?? []) as StudentEnrolledClassroom[];
 }
+
 /**
  * Bir sınavın atandığı sınıfları toplu günceller (boş dizi verilirse Türkiye Geneli olur).
  */

@@ -7,12 +7,10 @@ import type { StudentEnrolledClassroom } from '../types/classroom';
 import type { Exam } from '../types/exam';
 
 interface StudentClassroomBarProps {
-  studentId: string;
   activeExam?: Exam | null;
 }
 
 export const StudentClassroomBar: React.FC<StudentClassroomBarProps> = ({
-  studentId,
   activeExam,
 }) => {
   const [enrolled, setEnrolled] = useState<StudentEnrolledClassroom[]>([]);
@@ -25,12 +23,12 @@ export const StudentClassroomBar: React.FC<StudentClassroomBarProps> = ({
 
   const loadEnrolled = useCallback(async () => {
     try {
-      const list = await fetchStudentClassrooms(studentId);
+      const list = await fetchStudentClassrooms();
       setEnrolled(list);
     } catch {
       // Sessiz geç
     }
-  }, [studentId]);
+  }, []);
 
   useEffect(() => {
     loadEnrolled();
@@ -43,7 +41,7 @@ export const StudentClassroomBar: React.FC<StudentClassroomBarProps> = ({
     setJoining(true);
     setStatusMsg(null);
     try {
-      const { classroomName } = await joinClassroomByCode(inviteCode, studentId);
+      const { classroomName } = await joinClassroomByCode(inviteCode);
       setInviteCode('');
       setStatusMsg({
         type: 'ok',
