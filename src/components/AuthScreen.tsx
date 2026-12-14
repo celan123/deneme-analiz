@@ -2,6 +2,9 @@ import React, { useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { supabase } from '../lib/supabase';
 import type { SmartboardPayload } from '../services/smartboardService';
+import { KAYIT_BELGELERI } from '../content/kvkkMetinleri';
+import type { KvkkBelgeId } from '../content/kvkkMetinleri';
+import { KvkkOnaylari } from './KvkkOnaylari';
 import { Logo } from './Logo';
 import { SmartboardCodeLoginCard } from './SmartboardCodeLoginCard';
 
@@ -30,6 +33,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const [inviteCode, setInviteCode] = useState<string>('');
   const [grade, setGrade] = useState<string>('5');
   const [schoolName, setSchoolName] = useState<string>('');
+
+  const [onaylar, setOnaylar] = useState<ReadonlySet<KvkkBelgeId>>(new Set());
+  const [veliAd, setVeliAd] = useState<string>('');
 
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
@@ -61,6 +67,15 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           );
         }
 
+        const { aydinlatma, onaylar: gerekliOnaylar } = KAYIT_BELGELERI[role];
+        const belgeler = [aydinlatma, ...gerekliOnaylar];
+        if (belgeler.some((b) => !onaylar.has(b.id))) {
+          throw new Error('Kayıt için bütün onay kutularını işaretleyiniz.');
+        }
+        if (role === 'student' && !veliAd.trim()) {
+          throw new Error('Lütfen veli ad soyad bilgisini giriniz.');
+        }
+
         const { data, error: signUpError } = await supabase.auth.signUp({
           email: email.trim(),
           password,
@@ -71,6 +86,14 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               grade: role === 'student' && grade ? Number(grade) : null,
               school_name: schoolName.trim() || null,
               invite_code: role === 'teacher' ? normalizedCode : null,
+              // handle_new_user tetikleyicisi kvkk_onaylari tablosuna yazar
+              kvkk: {
+                veli_ad: role === 'student' ? veliAd.trim() : null,
+                belgeler: belgeler.map((b) => ({
+                  belge: b.id,
+                  surum: b.surum,
+                })),
+              },
             },
           },
         });
@@ -194,6 +217,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                     type="button"
                     onClick={() => {
                       setRole('student');
+                      setOnaylar(new Set());
                       setInviteCode('');
                       setError(null);
                     }}
@@ -209,6 +233,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                     type="button"
                     onClick={() => {
                       setRole('teacher');
+                      setOnaylar(new Set());
                       setError(null);
                     }}
                     className={`py-2.5 rounded-xl border-2 text-xs font-extrabold cursor-pointer transition-all ${
@@ -333,6 +358,23 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-medium text-slate-900 focus:border-indigo-500 focus:outline-none"
               />
             </div>
+
+            {mode === 'SIGNUP' && (
+              <KvkkOnaylari
+                role={role}
+                isaretli={onaylar}
+                onDegistir={(id, isaretli) =>
+                  setOnaylar((onceki) => {
+                    const yeni = new Set(onceki);
+                    if (isaretli) yeni.add(id);
+                    else yeni.delete(id);
+                    return yeni;
+                  })
+                }
+                veliAd={veliAd}
+                onVeliAd={setVeliAd}
+              />
+            )}
 
             <button
               type="submit"
