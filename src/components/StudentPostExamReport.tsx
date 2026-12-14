@@ -468,7 +468,7 @@ export const StudentPostExamReport: React.FC<StudentPostExamReportProps> = ({
                   </span>
                 </div>
                 <p className="text-xs font-semibold text-slate-800 leading-relaxed">
-                  {item.outcome_title}
+                  <KokluMetin text={item.outcome_title} />
                 </p>
               </div>
             ))}
@@ -525,7 +525,7 @@ export const StudentPostExamReport: React.FC<StudentPostExamReportProps> = ({
                         Neden {item.selected} Şıkkına Yöneldin? (Olası Kavram
                         Yanılgısı):
                       </span>
-                      {item.misconceptionNote}
+                      <KokluMetin text={item.misconceptionNote} />
                     </div>
                   )}
 

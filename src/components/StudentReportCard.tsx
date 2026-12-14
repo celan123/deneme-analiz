@@ -261,7 +261,7 @@ export const StudentReportCard: React.FC<StudentReportCardProps> = ({
                   </span>
                 </div>
                 <p className="text-xs font-bold text-slate-900 leading-relaxed">
-                  {item.outcome_title}
+                  <KokluMetin text={item.outcome_title} />
                 </p>
               </div>
             ))}
@@ -307,7 +307,7 @@ export const StudentReportCard: React.FC<StudentReportCardProps> = ({
                       Seçilen {item.selectedOption} Şıkkına Göre Olası Hata
                       Nedeni:
                     </span>
-                    {item.misconceptionNote}
+                    <KokluMetin text={item.misconceptionNote} />
                   </div>
                 )}
 
@@ -320,7 +320,7 @@ export const StudentReportCard: React.FC<StudentReportCardProps> = ({
                       <SvgPreview svgCode={item.svgCode} />
                       {item.questionText && (
                         <p className="text-slate-700 leading-relaxed whitespace-pre-line">
-                          {item.questionText}
+                          <KokluMetin text={item.questionText} />
                         </p>
                       )}
                       <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-950 leading-relaxed">

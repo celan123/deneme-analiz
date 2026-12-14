@@ -584,7 +584,7 @@ export const QuestionReviewPanel: React.FC<QuestionReviewPanelProps> = ({
                 </p>
               )}
               <p className="text-xs font-semibold text-slate-700 leading-snug">
-                {currentQuestion.outcome_title}
+                <KokluMetin text={currentQuestion.outcome_title} />
               </p>
             </div>
 

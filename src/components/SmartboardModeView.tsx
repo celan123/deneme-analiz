@@ -1,10 +1,15 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import type { SmartboardPayload } from '../services/smartboardService';
 import type { ValidOption } from '../types/exam';
+import {
+  loadSmartboardView,
+  saveSmartboardView,
+} from '../utils/smartboardStorage';
 import {
   QuestionDrawingArea,
   type DrawingStroke,
 } from './QuestionDrawingArea';
+import { KokluMetin } from './KokluMetin';
 import { Logo } from './Logo';
 import { SvgPreview } from './SvgPreview';
 import { OptionContent } from './OptionContent';
@@ -22,16 +27,38 @@ export const SmartboardModeView: React.FC<SmartboardModeViewProps> = ({
   payload,
   onClose,
 }) => {
-  const [selectedClass, setSelectedClass] = useState<string>(
-    payload.classrooms.length === 1 ? payload.classrooms[0] : 'ALL'
+  // Sayfa yenilendiyse kalınan soru, şube ve çizimler geri yüklenir
+  const [savedView] = useState(loadSmartboardView);
+  const [selectedClass, setSelectedClass] = useState<string>(() => {
+    const saved = savedView?.selectedClass;
+    if (saved && (saved === 'ALL' || payload.classrooms.includes(saved))) {
+      return saved;
+    }
+    return payload.classrooms.length === 1 ? payload.classrooms[0] : 'ALL';
+  });
+  const [sortMode, setSortMode] = useState<SortMode>(
+    savedView?.sortMode ?? 'MOST_MISSED'
   );
-  const [sortMode, setSortMode] = useState<SortMode>('MOST_MISSED');
-  const [activeIndex, setActiveIndex] = useState<number>(0);
-  const [revealAnswer, setRevealAnswer] = useState<boolean>(false);
+  const [activeIndex, setActiveIndex] = useState<number>(
+    savedView?.activeIndex ?? 0
+  );
+  const [revealAnswer, setRevealAnswer] = useState<boolean>(
+    savedView?.revealAnswer ?? false
+  );
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
   const [drawingsByQuestion, setDrawingsByQuestion] = useState<
     Record<string, DrawingStroke[]>
-  >({});
+  >(savedView?.drawingsByQuestion ?? {});
+
+  useEffect(() => {
+    saveSmartboardView({
+      selectedClass,
+      sortMode,
+      activeIndex,
+      revealAnswer,
+      drawingsByQuestion,
+    });
+  }, [selectedClass, sortMode, activeIndex, revealAnswer, drawingsByQuestion]);
 
   const orderedQuestions = useMemo(() => {
     const list = [...payload.questions];
@@ -292,7 +319,7 @@ export const SmartboardModeView: React.FC<SmartboardModeViewProps> = ({
                 <div className="min-h-[62vh] w-full flex flex-col gap-5 pb-12">
                   {currentQ.outcome_title && (
                     <p className="text-xs font-bold text-indigo-700 bg-indigo-50/70 px-3.5 py-2 rounded-xl border border-indigo-100">
-                      Kazanım: {currentQ.outcome_title}
+                      Kazanım: <KokluMetin text={currentQ.outcome_title} />
                     </p>
                   )}
 
@@ -399,7 +426,7 @@ export const SmartboardModeView: React.FC<SmartboardModeViewProps> = ({
                         Çözüm Notu
                       </strong>
                       <p className="leading-relaxed whitespace-pre-line">
-                        {currentQ.solution_text}
+                        <KokluMetin text={currentQ.solution_text} />
                       </p>
                     </div>
                   )}

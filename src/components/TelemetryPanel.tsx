@@ -1,4 +1,5 @@
 import React from 'react';
+import { KokluMetin } from './KokluMetin';
 import type { BehaviorFlag, TelemetryReport } from '../types/exam';
 
 interface TelemetryPanelProps {
@@ -135,7 +136,7 @@ export const TelemetryPanel: React.FC<TelemetryPanelProps> = ({ report }) => {
                       </span>
                     </div>
                     <p className="text-sm font-bold text-slate-800 mt-2">
-                      {q.outcome_title}
+                      <KokluMetin text={q.outcome_title} />
                     </p>
                   </div>
 

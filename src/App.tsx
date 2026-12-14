@@ -18,6 +18,11 @@ import {  fetchAllExams,  fetchExamDataset,  submitStudentExam,} from './service
 import { QuestionReviewPanel } from './components/QuestionReviewPanel';
 import { gulGosterilsinMi } from './components/GulKarsilama';
 import type { SmartboardPayload } from './services/smartboardService';
+import {
+  clearSmartboardSession,
+  loadSmartboardSession,
+  saveSmartboardSession,
+} from './utils/smartboardStorage';
 import type {
   Exam,
   ExamDataset,
@@ -59,9 +64,19 @@ function App() {
   const [isLiveDb, setIsLiveDb] = useState<boolean>(false);
   const [viewMode, setViewMode] = useState<ViewMode>('TEACHER_LOBBY');
 
-  // Güvenli Akıllı Tahta Modu (yalnızca bellekte tutulur, çıkışta/yenilemede sıfırlanır)
+  // Güvenli Akıllı Tahta Modu (sekmeye kaydedilir: yenilemede korunur, kapatınca silinir)
   const [smartboardPayload, setSmartboardPayload] =
-    useState<SmartboardPayload | null>(null);
+    useState<SmartboardPayload | null>(loadSmartboardSession);
+
+  const openSmartboard = (payload: SmartboardPayload) => {
+    saveSmartboardSession(payload);
+    setSmartboardPayload(payload);
+  };
+
+  const closeSmartboard = () => {
+    clearSmartboardSession();
+    setSmartboardPayload(null);
+  };
 
   // Öğretmen Önizleme modu (veritabanına yazmaz, ara giriş ekranını atlar)
   const [isPreviewMode, setIsPreviewMode] = useState<boolean>(false);
@@ -385,7 +400,7 @@ function App() {
     return (
       <SmartboardModeView
         payload={smartboardPayload}
-        onClose={() => setSmartboardPayload(null)}
+        onClose={closeSmartboard}
       />
     );
   }
@@ -413,7 +428,7 @@ const isTeacherOnly = profile?.role === 'teacher';
   if (isSupabaseConfigured && !user) {
     return (
       <AuthScreen
-        onSmartboardEnter={(payload) => setSmartboardPayload(payload)}
+        onSmartboardEnter={openSmartboard}
       />
     );
   }
@@ -624,7 +639,7 @@ const isTeacherOnly = profile?.role === 'teacher';
           onOpenAnalytics={handleTeacherOpenAnalytics}
           onPreviewExam={handleTeacherPreviewExam}
           onOpenJsonImport={() => navigateTo('IMPORT')}
-          onOpenSmartboardLocal={(payload) => setSmartboardPayload(payload)}
+          onOpenSmartboardLocal={openSmartboard}
         />
       ) : isStaff && viewMode === 'ANALYTICS' && dataset ? (
         <div>

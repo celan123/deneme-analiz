@@ -427,7 +427,7 @@ export const ExamAnalyticsDashboard: React.FC<ExamAnalyticsDashboardProps> = ({
                         )}
                       </div>
                       <h3 className="text-sm font-bold text-slate-900 mt-2">
-                        {item.outcome_title}
+                        <KokluMetin text={item.outcome_title} />
                       </h3>
                     </div>
 
@@ -613,7 +613,7 @@ export const ExamAnalyticsDashboard: React.FC<ExamAnalyticsDashboardProps> = ({
                       </span>
                     </div>
                     <p className="text-sm font-bold text-slate-800 mt-3">
-                      {item.outcome_title}
+                      <KokluMetin text={item.outcome_title} />
                     </p>
                   </div>
 
@@ -738,7 +738,7 @@ export const ExamAnalyticsDashboard: React.FC<ExamAnalyticsDashboardProps> = ({
                               <span className="font-bold text-rose-700 block mb-0.5">
                                 Olası Kavram Yanılgısı:
                               </span>
-                              {questionObj.distractor_analysis[opt.option]}
+                              <KokluMetin text={questionObj.distractor_analysis[opt.option]} />
                             </div>
                           )}
                       </div>

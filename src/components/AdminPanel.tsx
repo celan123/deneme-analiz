@@ -1215,7 +1215,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   </div>
 
                   <p className="text-xs font-semibold text-slate-500">
-                    {q.outcome_title}
+                    <KokluMetin text={q.outcome_title} />
                   </p>
                   <p className="text-sm font-medium text-slate-900 line-clamp-2">
                     <KokluMetin text={q.question_text} />

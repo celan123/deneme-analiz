@@ -1,5 +1,6 @@
 import React, { useMemo } from 'react';
 import type { PoolQuestion, ValidOption } from '../types/exam';
+import { KokluMetin } from './KokluMetin';
 import { SvgPreview } from './SvgPreview';
 import { OptionContent } from './OptionContent';
 import { OptionsLayout } from './OptionsLayout';
@@ -62,7 +63,7 @@ export const QuestionHoverPreview: React.FC<QuestionHoverPreviewProps> = ({
 
         {/* SORU KÖKÜ */}
         <div className="text-base font-semibold text-slate-900 leading-relaxed whitespace-pre-line">
-          {question.question_text ?? question.outcome_title}
+          <KokluMetin text={question.question_text ?? question.outcome_title} />
         </div>
 
         {/* ŞIKLAR */}
