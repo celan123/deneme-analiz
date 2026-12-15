@@ -12,6 +12,7 @@ import {
   savePendingSubmission,
   type PendingSubmission,
 } from '../services/pendingSubmissions';
+import { fetchStudentCompletedExams } from '../services/examService';
 import { createStudentRecordId } from '../utils/studentId';
 import { FormattedQuestionText } from './FormattedQuestionText';
 import type { UserProfile } from '../types/auth';
@@ -23,6 +24,7 @@ import type {
   Question,
   Student,
   StudentAnswer,
+  StudentCompletedAttempt,
   ValidOption,
 } from '../types/exam';
 import {
@@ -54,6 +56,8 @@ interface StudentExamViewProps {
   onRefreshResults?: () => Promise<number | null>;
   onGoToDashboard: () => void;
   onBackToLobby?: () => void;
+  /** Sınavı daha önce tamamlamış öğrenciyi kendi karnesine götürür. */
+  onViewCompletedReport?: (studentId: string) => void;
 }
 
 type ExamPhase =
@@ -61,7 +65,9 @@ type ExamPhase =
   | 'START'
   | 'IN_PROGRESS'
   | 'SUBMITTING'
-  | 'FINISHED';
+  | 'FINISHED'
+  // Bu sınavı daha önce teslim etmiş (ör. telefonun geri tuşuyla dönmüş)
+  | 'ALREADY_DONE';
 
 type RankingState = 'WAITING' | 'LOADING' | 'READY' | 'ERROR';
 
@@ -197,6 +203,7 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
   onRefreshResults,
   onGoToDashboard,
   onBackToLobby,
+  onViewCompletedReport,
 }) => {
   const sortedQuestions = useMemo(
     () => [...questions].sort((a, b) => a.question_number - b.question_number),
@@ -296,6 +303,41 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
     if (initialDraft?.phase === 'IN_PROGRESS') return 'IN_PROGRESS';
     return 'START';
   });
+
+  // Aynı sınava ikinci kez girilmesin: daha önceki teslim aranır. Sorgu
+  // bitene kadar başlat düğmesi kapalı; sorgu başarısızsa sunucu korur.
+  const [priorAttempt, setPriorAttempt] =
+    useState<StudentCompletedAttempt | null>(null);
+  const [priorChecked, setPriorChecked] = useState<boolean>(
+    () => isPreviewMode || !profile?.id || pending !== null
+  );
+
+  useEffect(() => {
+    if (priorChecked || !profile?.id) return;
+    let cancelled = false;
+    fetchStudentCompletedExams(profile.id)
+      .then((attempts) => {
+        if (cancelled) return;
+        const found = attempts.find((a) => a.exam_id === exam.id) ?? null;
+        if (!found) return;
+        setPriorAttempt(found);
+        clearExamDraft(draftKey);
+        setPhase((p) =>
+          p === 'START' || p === 'WAITING_ROOM' || p === 'IN_PROGRESS'
+            ? 'ALREADY_DONE'
+            : p
+        );
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (!cancelled) setPriorChecked(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+    // Yalnızca açılışta bir kez
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const [waitingRegistered, setWaitingRegistered] = useState<boolean>(false);
   const [waitingNowMs, setWaitingNowMs] = useState<number>(() => serverNow());
@@ -612,6 +654,7 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
   const handleStartExam = (e: React.FormEvent) => {
     e.preventDefault();
     if (!fullName.trim() || sortedQuestions.length === 0) return;
+    if (!priorChecked || priorAttempt) return;
 
     if (
       isLockedMode &&
@@ -938,6 +981,43 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
     );
   }
 
+  if (phase === 'ALREADY_DONE') {
+    return (
+      <div className="max-w-xl mx-auto p-6 md:p-10">
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-8 text-center space-y-4">
+          <div className="text-4xl">✅</div>
+          <h2 className="text-lg font-black text-slate-900">
+            Bu sınavı zaten tamamladın
+          </h2>
+          <p className="text-sm text-slate-600">
+            {exam.title} sınavına daha önce katıldın. Her sınava bir kez
+            girilebilir; sonuçlarını karnende görebilirsin.
+          </p>
+          <div className="flex flex-col sm:flex-row gap-2 justify-center pt-2">
+            {priorAttempt && onViewCompletedReport && (
+              <button
+                type="button"
+                onClick={() => onViewCompletedReport(priorAttempt.student_id)}
+                className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-extrabold cursor-pointer"
+              >
+                Karneni Gör →
+              </button>
+            )}
+            {onBackToLobby && (
+              <button
+                type="button"
+                onClick={onBackToLobby}
+                className="px-5 py-2.5 rounded-xl bg-white border border-slate-200 text-slate-700 text-sm font-bold cursor-pointer hover:border-indigo-300"
+              >
+                ← Lobiye Dön
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   // =========================================================================
   // FAZ 1: SINAV GİRİŞ EKRANI (YALNIZCA GERÇEK ÖĞRENCİ / SERBEST MOD)
   // =========================================================================
@@ -1107,10 +1187,12 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
 
             <button
               type="submit"
-              disabled={sortedQuestions.length === 0 || !fullName.trim()}
+              disabled={
+                sortedQuestions.length === 0 || !fullName.trim() || !priorChecked
+              }
               className="w-full py-3.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 text-white font-extrabold text-sm shadow-md shadow-indigo-600/20 transition-colors cursor-pointer"
             >
-              Sınava Başla →
+              {priorChecked ? 'Sınava Başla →' : 'Kontrol ediliyor...'}
             </button>
           </form>
         </div>

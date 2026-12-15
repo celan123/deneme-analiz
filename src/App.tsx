@@ -726,6 +726,15 @@ function App() {
           lockedParticipationType={lockedParticipation}
           onComplete={handleExamComplete}
           onRefreshResults={handleRefreshResults}
+          onViewCompletedReport={async (studentId) => {
+            // Sonuçlar güncel çekilir; geri tuşu tekrar sınav ekranına dönmesin
+            if (!(await handleSelectExam(dataset.exam.id))) return;
+            navigateTo('SAVED_REPORT', {
+              isPreviewMode: false,
+              savedReportStudentId: studentId,
+              replace: true,
+            });
+          }}
           onGoToDashboard={() => {
             navigateTo(isStaff ? 'ANALYTICS' : 'STUDENT_LOBBY', {
               isPreviewMode: false,
