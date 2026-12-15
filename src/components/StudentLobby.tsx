@@ -12,6 +12,7 @@ import {
   listPendingSubmissions,
   type PendingSubmission,
 } from '../services/pendingSubmissions';
+import { serverNow } from '../lib/serverClock';
 import type { UserProfile } from '../types/auth';
 import type { StudentEnrolledClassroom } from '../types/classroom';
 import type {
@@ -94,7 +95,7 @@ export const StudentLobby: React.FC<StudentLobbyProps> = ({
   const [userChoseMode, setUserChoseMode] = useState<boolean>(false);
 
   const [searchQuery, setSearchQuery] = useState<string>('');
-  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [nowMs, setNowMs] = useState<number>(() => serverNow());
 
   useEffect(() => {
     setSelectedGrade(profile?.grade ?? null);
@@ -103,7 +104,7 @@ export const StudentLobby: React.FC<StudentLobbyProps> = ({
   useEffect(() => {
     const hasScheduled = exams.some((e) => e.starts_at || e.ends_at);
     if (!hasScheduled) return;
-    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
+    const id = window.setInterval(() => setNowMs(serverNow()), 1000);
     return () => window.clearInterval(id);
   }, [exams]);
 

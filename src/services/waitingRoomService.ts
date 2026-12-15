@@ -1,3 +1,4 @@
+import { serverNow } from '../lib/serverClock';
 import { supabase } from '../lib/supabase';
 
 export interface WaitingStudentEntry {
@@ -98,7 +99,8 @@ export async function startExamNow(
 ): Promise<{ starts_at: string; ends_at: string }> {
   if (!supabase) throw new Error('Supabase bağlantısı hazır değil.');
 
-  const now = new Date();
+  // Öğretmenin cihaz saati kaymışsa başlangıç yanlış yazılmasın
+  const now = new Date(serverNow());
   const ends = new Date(now.getTime() + Math.max(5, durationMinutes) * 60_000);
   const startsIso = now.toISOString();
   const endsIso = ends.toISOString();

@@ -1,3 +1,4 @@
+import { serverNow } from '../lib/serverClock';
 import type { Exam } from '../types/exam';
 
 export type ExamSchedulePhase = 'ALWAYS_OPEN' | 'UPCOMING' | 'LIVE' | 'ENDED';
@@ -10,7 +11,7 @@ export interface ExamScheduleState {
 
 export function getExamScheduleState(
   exam: Pick<Exam, 'starts_at' | 'ends_at'>,
-  nowMs: number = Date.now()
+  nowMs: number = serverNow()
 ): ExamScheduleState {
   const startMs = exam.starts_at ? new Date(exam.starts_at).getTime() : null;
   const endMs = exam.ends_at ? new Date(exam.ends_at).getTime() : null;

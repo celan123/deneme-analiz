@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { serverNow } from '../lib/serverClock';
 import { supabase } from '../lib/supabase';
 import {
   fetchExamAttendanceMap,
@@ -42,7 +43,7 @@ export const ExamAttendanceDrawer: React.FC<ExamAttendanceDrawerProps> = ({
   const [startingNow, setStartingNow] = useState<boolean>(false);
   const [startedEarly, setStartedEarly] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
-  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [nowMs, setNowMs] = useState<number>(() => serverNow());
   const [selectedClassId, setSelectedClassId] = useState<string>(
     assignedClassrooms[0]?.id ?? 'ALL'
   );
@@ -88,7 +89,7 @@ export const ExamAttendanceDrawer: React.FC<ExamAttendanceDrawerProps> = ({
   useEffect(() => {
     loadLiveStatus(false);
 
-    const clockId = window.setInterval(() => setNowMs(Date.now()), 1000);
+    const clockId = window.setInterval(() => setNowMs(serverNow()), 1000);
     const pollId = window.setInterval(() => loadLiveStatus(true), 10_000);
 
     // 150 öğrenci birlikte girerken her kayıtta ayrı sorgu açma; topluca yenile

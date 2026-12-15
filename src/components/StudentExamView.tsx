@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { serverNow } from '../lib/serverClock';
 import { supabase } from '../lib/supabase';
 import {
   fetchExamScheduleTimestamps,
@@ -297,7 +298,7 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
   });
 
   const [waitingRegistered, setWaitingRegistered] = useState<boolean>(false);
-  const [waitingNowMs, setWaitingNowMs] = useState<number>(() => Date.now());
+  const [waitingNowMs, setWaitingNowMs] = useState<number>(() => serverNow());
 
   const [fullName, setFullName] = useState<string>(
     initialDraft?.fullName || profile?.full_name || ''
@@ -498,7 +499,7 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
     register();
 
     const clockId = window.setInterval(() => {
-      setWaitingNowMs(Date.now());
+      setWaitingNowMs(serverNow());
     }, 1000);
 
     const applyUpdatedSchedule = (
@@ -804,12 +805,12 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
 
     autoSubmittedRef.current = false;
     const baseDeadline =
-      deadlineMs ?? Date.now() + (exam.duration_minutes ?? 40) * 60 * 1000;
+      deadlineMs ?? serverNow() + (exam.duration_minutes ?? 40) * 60 * 1000;
     const scheduleEndMs = liveEndsAt ? new Date(liveEndsAt).getTime() : null;
 
     const effectiveDeadline =
       scheduleEndMs &&
-      scheduleEndMs > Date.now() &&
+      scheduleEndMs > serverNow() &&
       participationType === 'OFFICIAL'
         ? Math.min(baseDeadline, scheduleEndMs)
         : baseDeadline;
@@ -819,7 +820,7 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
     }
 
     const tick = () => {
-      const left = Math.max(0, effectiveDeadline - Date.now());
+      const left = Math.max(0, effectiveDeadline - serverNow());
       setRemainingMs(left);
       if (left === 0 && !autoSubmittedRef.current) {
         autoSubmittedRef.current = true;
