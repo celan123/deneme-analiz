@@ -132,6 +132,9 @@ export const StudentPostExamReport: React.FC<StudentPostExamReportProps> = ({
 
   if (!ranking) return null;
 
+  // Misafir yoksa resmi ve büyük sıralama aynıdır; ikisini ayrı göstermeye gerek yok
+  const hasGuests = isGuest || ranking.guest_count > 0;
+
   const activeLeaderboard =
     boardTab === 'OFFICIAL'
       ? ranking.official_leaderboard
@@ -174,7 +177,7 @@ export const StudentPostExamReport: React.FC<StudentPostExamReportProps> = ({
             <p className="text-xs sm:text-sm text-slate-300">
               {isGuest
                 ? 'Kurumun resmi ortalamasını ve sıralamasını etkilemeden kendi gölge performansını ölçtün.'
-                : 'Sonuçların resmi kurum sıralamasına ve psikometrik analiz raporlarına işlendi.'}
+                : 'Sonucun sınav sıralamasına işlendi.'}
             </p>
           </div>
 
@@ -195,7 +198,8 @@ export const StudentPostExamReport: React.FC<StudentPostExamReportProps> = ({
               onClick={onRetake}
               className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-white cursor-pointer transition-colors"
             >
-              Yeni Deneme / Tekrar
+              {/* Öğrenci sınavı tekrar çözemez; düğme yalnızca lobiye döner */}
+              {isStaff ? 'Yeni Deneme / Tekrar' : '← Lobiye Dön'}
             </button>
             {isStaff && onGoToDashboard && (
               <button
@@ -258,19 +262,21 @@ export const StudentPostExamReport: React.FC<StudentPostExamReportProps> = ({
         </div>
         <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs col-span-2 sm:col-span-1">
           <span className="text-[11px] font-bold text-slate-400 uppercase">
-            Karar Sinyali
+            Cevap Değiştirme
           </span>
           <p className="text-2xl font-black text-amber-600 mt-1">
             {personalAnalysis.totalChanges}
           </p>
           <span className="text-[11px] text-slate-500">
-            Şık değişimi • {personalAnalysis.rapidGuessCount} hızlı
+            kez cevabını değiştirdin
           </span>
         </div>
       </div>
 
       {/* RESMİ / GÖLGE SIRALAMA VE BÜYÜK SIRALAMA MOTORU */}
-      <section className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <section
+        className={`grid grid-cols-1 gap-4 ${hasGuests ? 'md:grid-cols-2' : ''}`}
+      >
         {/* SOL KART: RESMİ VEYA GÖLGE SIRALAMA */}
         <div
           className={`p-6 rounded-2xl border shadow-xs space-y-3 ${
@@ -287,10 +293,10 @@ export const StudentPostExamReport: React.FC<StudentPostExamReportProps> = ({
             >
               {isGuest
                 ? 'Gölge Sıralaman (Resmi Kurum Havuzunda)'
-                : 'Resmi Kurum Sıralaman'}
+                : 'Sıralaman'}
             </span>
             <span className="text-xs font-bold text-slate-600">
-              Resmi Ort: {ranking.official_avg_net} net
+              Ortalama: {ranking.official_avg_net} net
             </span>
           </div>
 
@@ -309,7 +315,9 @@ export const StudentPostExamReport: React.FC<StudentPostExamReportProps> = ({
               <p className="text-xs text-slate-700 leading-relaxed">
                 {isGuest
                   ? `Bu sınavın ${ranking.official_count} resmi katılımcısı arasına girseydin ${ranking.shadow_or_official_rank}. sırada yer alacaktın. Kurum öğrencilerinin resmi listesinde adın görünmez.`
-                  : `Sınavın ${ranking.official_count} resmi katılımcısı arasındaki güncel sıralaman. Misafir katılımcılar bu sırayı etkilemez.`}
+                  : hasGuests
+                    ? `Sınavın ${ranking.official_count} resmi katılımcısı arasındaki sıran. Misafir katılımcılar bu sırayı etkilemez.`
+                    : `Sınava giren ${ranking.official_count} öğrenci arasındaki sıran.`}
               </p>
             </>
           ) : (
@@ -320,7 +328,8 @@ export const StudentPostExamReport: React.FC<StudentPostExamReportProps> = ({
           )}
         </div>
 
-        {/* SAĞ KART: BÜYÜK SIRALAMA (HERKES DAHİL) */}
+        {/* SAĞ KART: BÜYÜK SIRALAMA (HERKES DAHİL); misafir yoksa sol kartla aynı */}
+        {hasGuests && (
         <div className="p-6 rounded-2xl bg-white border border-slate-200 shadow-xs space-y-3">
           <div className="flex items-center justify-between">
             <span className="text-xs font-extrabold uppercase tracking-wider text-indigo-700">
@@ -345,6 +354,7 @@ export const StudentPostExamReport: React.FC<StudentPostExamReportProps> = ({
             öğrencinin tamamının dahil edildiği büyük sıralama.
           </p>
         </div>
+        )}
       </section>
 
       {/* LİDERLİK TABLOSU (RESMİ / BÜYÜK SIRALAMA GEÇİŞLİ) */}
@@ -363,6 +373,7 @@ export const StudentPostExamReport: React.FC<StudentPostExamReportProps> = ({
             </p>
           </div>
 
+          {hasGuests && (
           <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl">
             <button
               type="button"
@@ -387,6 +398,7 @@ export const StudentPostExamReport: React.FC<StudentPostExamReportProps> = ({
               Büyük Sıralama ({ranking.total_count})
             </button>
           </div>
+          )}
         </div>
 
         <div className="overflow-x-auto rounded-xl border border-slate-200">
@@ -395,8 +407,12 @@ export const StudentPostExamReport: React.FC<StudentPostExamReportProps> = ({
               <tr className="bg-slate-100 text-slate-700">
                 <th className="p-3 font-bold">Sıra</th>
                 <th className="p-3 font-bold">Katılımcı</th>
-                <th className="p-3 font-bold">Şube / Tür</th>
-                <th className="p-3 text-center font-bold">D / Y / B</th>
+                <th className="hidden sm:table-cell p-3 font-bold">
+                  Şube / Tür
+                </th>
+                <th className="hidden sm:table-cell p-3 text-center font-bold whitespace-nowrap">
+                  D / Y / B
+                </th>
                 <th className="p-3 text-right font-bold">Net</th>
               </tr>
             </thead>
@@ -420,8 +436,13 @@ export const StudentPostExamReport: React.FC<StudentPostExamReportProps> = ({
                           Sen
                         </span>
                       )}
+                      {/* Telefonda D/Y/B ayrı sütun yerine adın altında */}
+                      <span className="sm:hidden block mt-0.5 text-[11px] font-medium text-slate-500">
+                        {row.correct_count} D · {row.wrong_count} Y ·{' '}
+                        {row.blank_count} B
+                      </span>
                     </td>
-                    <td className="p-3">
+                    <td className="hidden sm:table-cell p-3">
                       <span className="text-slate-600">{row.classroom}</span>
                       {row.participation_type === 'GUEST' && (
                         <span className="ml-2 px-2 py-0.5 rounded bg-fuchsia-100 text-fuchsia-800 text-[10px] font-bold">
@@ -429,7 +450,7 @@ export const StudentPostExamReport: React.FC<StudentPostExamReportProps> = ({
                         </span>
                       )}
                     </td>
-                    <td className="p-3 text-center text-slate-700">
+                    <td className="hidden sm:table-cell p-3 text-center text-slate-700 whitespace-nowrap">
                       {row.correct_count} / {row.wrong_count} /{' '}
                       {row.blank_count}
                     </td>
@@ -458,7 +479,7 @@ export const StudentPostExamReport: React.FC<StudentPostExamReportProps> = ({
       {/* KİŞİSEL TELAFİ REÇETESİ */}
       <section className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-4">
         <h2 className="text-base font-extrabold text-slate-900">
-          Kişisel Telafi Çalışma Reçeten
+          Tekrar Etmen Gereken Konular
         </h2>
 
         {personalAnalysis.missedOutcomes.length === 0 ? (
@@ -494,7 +515,7 @@ export const StudentPostExamReport: React.FC<StudentPostExamReportProps> = ({
       {personalAnalysis.wrongOrBlankItems.length > 0 && (
         <section className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-4">
           <h2 className="text-base font-extrabold text-slate-900">
-            Kaçırdığın Sorular: Kavram Yanılgısı Teşhisi ve Çözümler
+            Yanlış ve Boş Bıraktığın Sorular
           </h2>
 
           {!showSolutions ? (
