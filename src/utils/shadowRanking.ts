@@ -202,3 +202,18 @@ export function calculateShadowRanking(
     grand_leaderboard: grandLeaderboard,
   };
 }
+/**
+ * Sınavın tam sonuç sıralaması (öğretmen paneli). Misafirler istenirse dahil
+ * edilir; eşit netler aynı sırayı paylaşır.
+ */
+export function buildLeaderboard(
+  dataset: ExamDataset,
+  includeGuests: boolean
+): RankedParticipant[] {
+  const scored = buildScoredParticipants(dataset);
+  return sortAndAssignRanks(
+    includeGuests
+      ? scored
+      : scored.filter((p) => p.participation_type === 'OFFICIAL')
+  );
+}

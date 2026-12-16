@@ -181,6 +181,17 @@ export const StudentPostExamReport: React.FC<StudentPostExamReportProps> = ({
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
             <button
               type="button"
+              onClick={() =>
+                document
+                  .getElementById('siralama-tablosu')
+                  ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+              }
+              className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white cursor-pointer transition-colors"
+            >
+              Sıralamayı Gör ↓
+            </button>
+            <button
+              type="button"
               onClick={onRetake}
               className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-white cursor-pointer transition-colors"
             >
@@ -337,15 +348,18 @@ export const StudentPostExamReport: React.FC<StudentPostExamReportProps> = ({
       </section>
 
       {/* LİDERLİK TABLOSU (RESMİ / BÜYÜK SIRALAMA GEÇİŞLİ) */}
-      <section className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-4">
+      <section
+        id="siralama-tablosu"
+        className="scroll-mt-24 bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-4"
+      >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-base font-extrabold text-slate-900">
               Sıralama Tablosu
             </h2>
             <p className="text-xs text-slate-500">
-              Diğer öğrencilerin gizliliği için soyadları maskelenerek
-              gösterilir.
+              Sınava giren herkesin sıralaması. Diğer öğrencilerin gizliliği
+              için soyadları maskelenerek gösterilir.
             </p>
           </div>
 
@@ -387,7 +401,7 @@ export const StudentPostExamReport: React.FC<StudentPostExamReportProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">
-              {activeLeaderboard.slice(0, 15).map((row) => {
+              {activeLeaderboard.map((row) => {
                 const isMe = row.student_id === student.id;
                 return (
                   <tr

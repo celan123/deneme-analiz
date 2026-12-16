@@ -12,6 +12,7 @@ import {
   calculateQuestionCorrelations,
 } from '../utils/examAnalyzer';
 import { StudentReportCard } from './StudentReportCard';
+import { ExamLeaderboardPanel } from './ExamLeaderboardPanel';
 import { SvgPreview } from './SvgPreview';
 import { TelemetryPanel } from './TelemetryPanel';
 import { KokluMetin } from './KokluMetin';
@@ -21,6 +22,7 @@ interface ExamAnalyticsDashboardProps {
 }
 
 type ActiveTab =
+  | 'LEADERBOARD'
   | 'OUTCOMES'
   | 'CORRELATIONS'
   | 'ITEM_QUALITY'
@@ -32,7 +34,7 @@ export const ExamAnalyticsDashboard: React.FC<ExamAnalyticsDashboardProps> = ({
 }) => {
   const [selectedClassroom, setSelectedClassroom] = useState<string>('ALL');
   const [includeGuests, setIncludeGuests] = useState<boolean>(false);
-  const [activeTab, setActiveTab] = useState<ActiveTab>('OUTCOMES');
+  const [activeTab, setActiveTab] = useState<ActiveTab>('LEADERBOARD');
   const [activeCorrelation, setActiveCorrelation] =
     useState<QuestionCorrelation | null>(null);
 
@@ -308,6 +310,17 @@ export const ExamAnalyticsDashboard: React.FC<ExamAnalyticsDashboardProps> = ({
       {/* MODERN SAAS TAB MENÜSÜ */}
       <div className="flex flex-wrap gap-2 bg-white p-2 rounded-2xl border border-slate-200 shadow-xs">
         <button
+          onClick={() => setActiveTab('LEADERBOARD')}
+          className={`flex-1 min-w-[160px] px-3.5 py-3 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer ${
+            activeTab === 'LEADERBOARD'
+              ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/20'
+              : 'bg-transparent text-slate-600 hover:bg-slate-100/80 hover:text-slate-900'
+          }`}
+        >
+          1. Sonuç Sıralaması
+        </button>
+
+        <button
           onClick={() => setActiveTab('OUTCOMES')}
           className={`flex-1 min-w-[160px] px-3.5 py-3 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer ${
             activeTab === 'OUTCOMES'
@@ -315,7 +328,7 @@ export const ExamAnalyticsDashboard: React.FC<ExamAnalyticsDashboardProps> = ({
               : 'bg-transparent text-slate-600 hover:bg-slate-100/80 hover:text-slate-900'
           }`}
         >
-          1. Kazanım Analizi
+          2. Kazanım Analizi
         </button>
 
         <button
@@ -326,7 +339,7 @@ export const ExamAnalyticsDashboard: React.FC<ExamAnalyticsDashboardProps> = ({
               : 'bg-transparent text-slate-600 hover:bg-slate-100/80 hover:text-slate-900'
           }`}
         >
-          2. Korelasyon Matrisi
+          3. Korelasyon Matrisi
         </button>
 
         <button
@@ -337,7 +350,7 @@ export const ExamAnalyticsDashboard: React.FC<ExamAnalyticsDashboardProps> = ({
               : 'bg-transparent text-slate-600 hover:bg-slate-100/80 hover:text-slate-900'
           }`}
         >
-          3. Madde & Çeldirici
+          4. Madde & Çeldirici
         </button>
 
         <button
@@ -348,7 +361,7 @@ export const ExamAnalyticsDashboard: React.FC<ExamAnalyticsDashboardProps> = ({
               : 'bg-transparent text-slate-600 hover:bg-slate-100/80 hover:text-slate-900'
           }`}
         >
-          4. Öğrenci Karnesi
+          5. Öğrenci Karnesi
         </button>
 
         <button
@@ -359,13 +372,21 @@ export const ExamAnalyticsDashboard: React.FC<ExamAnalyticsDashboardProps> = ({
               : 'bg-transparent text-slate-600 hover:bg-slate-100/80 hover:text-slate-900'
           }`}
         >
-          5. Süre & Telemetri
+          6. Süre & Telemetri
         </button>
       </div>
 
       {/* =================================================================== */}
       {/* SEKME 1: KAZANIM BAZLI BAŞARI VE HATA TÜRÜ ANALİZİ                  */}
       {/* =================================================================== */}
+      {activeTab === 'LEADERBOARD' && (
+        <ExamLeaderboardPanel
+          dataset={scopedDataset}
+          includeGuests={includeGuests}
+          classroomFilter={activeFilter}
+        />
+      )}
+
       {activeTab === 'OUTCOMES' && (
         <section className="bg-white p-6 md:p-8 rounded-2xl shadow-xs border border-slate-200 space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-5">
