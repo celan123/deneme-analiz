@@ -38,6 +38,10 @@ interface StudentLobbyProps {
 
 type DiscoveryMode = 'LIVE' | 'ARCHIVE';
 
+// Şimdilik öğrenci yalnızca sınıfına atanan sınavları görür: canlı/arşiv
+// şeridi ile sınav kodu ve arama bölmesi gizlenir. Açmak için false yap.
+const ONLY_ASSIGNED_EXAMS = true;
+
 function getExamClassIds(ex: Exam): string[] {
   if (ex.assigned_classroom_ids && ex.assigned_classroom_ids.length > 0) {
     return ex.assigned_classroom_ids;
@@ -596,8 +600,9 @@ export const StudentLobby: React.FC<StudentLobbyProps> = ({
             Hoş geldin, {profile?.full_name ?? 'Öğrenci'}
           </h1>
           <p className="text-xs text-slate-300">
-            Atanan sınavlarını çöz, seviyene uygun canlı ve popüler arşiv
-            denemelerinde gölge sıralamanı ölç.
+            {ONLY_ASSIGNED_EXAMS
+              ? 'Öğretmeninin sınıfına atadığı sınavları buradan çözebilirsin.'
+              : 'Atanan sınavlarını çöz, seviyene uygun canlı ve popüler arşiv denemelerinde gölge sıralamanı ölç.'}
           </p>
         </div>
 
@@ -750,7 +755,9 @@ export const StudentLobby: React.FC<StudentLobbyProps> = ({
           <div className="bg-white/80 p-5 rounded-2xl border border-dashed border-slate-300 text-center text-xs text-slate-500">
             {enrolledClasses.length > 0
               ? 'Kayıtlı olduğun sınıflara henüz yeni bir sınav atanmamış.'
-              : 'Henüz kayıtlı bir sınıfın yok. Öğretmeninin verdiği sınıf davet kodunu yukarıdan girebilir veya aşağıdaki sınavları çözebilirsin.'}
+              : ONLY_ASSIGNED_EXAMS
+                ? 'Henüz kayıtlı bir sınıfın yok. Öğretmeninin verdiği sınıf kodunu yukarıdaki kutuya yazıp Katıl düğmesine bas.'
+                : 'Henüz kayıtlı bir sınıfın yok. Öğretmeninin verdiği sınıf davet kodunu yukarıdan girebilir veya aşağıdaki sınavları çözebilirsin.'}
           </div>
         )}
       </section>
@@ -758,6 +765,7 @@ export const StudentLobby: React.FC<StudentLobbyProps> = ({
       {/* =================================================================== */}
       {/* BÖLME 2: CANLI SINAVLAR & POPÜLER ARŞİV (YATAY KAYDIRMALI ŞERİT)    */}
       {/* =================================================================== */}
+      {!ONLY_ASSIGNED_EXAMS && (
       <section className="space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
@@ -847,10 +855,12 @@ export const StudentLobby: React.FC<StudentLobbyProps> = ({
           </div>
         )}
       </section>
+      )}
 
       {/* =================================================================== */}
       {/* BÖLME 3: TEK AKILLI ÇUBUK — SINAV KODUYLA GİR VEYA SINAV ARA        */}
       {/* =================================================================== */}
+      {!ONLY_ASSIGNED_EXAMS && (
       <section className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
@@ -919,6 +929,7 @@ export const StudentLobby: React.FC<StudentLobbyProps> = ({
           </div>
         )}
       </section>
+      )}
     </div>
   );
 };
