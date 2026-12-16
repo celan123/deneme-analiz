@@ -183,12 +183,22 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
     return map;
   }, [classrooms]);
 
-  // Öğretmen yalnızca kendi hazırladığı sınavı görür; admin hepsini
-  // (veritabanı kuralı da aynı: supabase/sql/2026-12-16_ogretmen_yalnizca_kendi_sinavi.sql)
+  const myClassroomIds = useMemo(
+    () => new Set(classrooms.map((c) => c.id)),
+    [classrooms]
+  );
+
+  // Öğretmen kendi hazırladığı ve kendi sınıflarına atanmış sınavları görür;
+  // admin hepsini (veritabanı kuralı da aynı:
+  // supabase/sql/2026-12-16_ogretmen_sinifina_atanan_sinav.sql)
   const visibleExams = useMemo(() => {
     if (isAdmin) return exams;
-    return exams.filter((ex) => ex.owner_id === teacherId);
-  }, [exams, isAdmin, teacherId]);
+    return exams.filter(
+      (ex) =>
+        ex.owner_id === teacherId ||
+        getAssignedClassIds(ex).some((cid) => myClassroomIds.has(cid))
+    );
+  }, [exams, isAdmin, teacherId, myClassroomIds]);
 
   // Sınıfına atanmış ama başkasının hazırladığı sınavı öğretmen değiştiremez
   // (veritabanı kuralı da aynı: supabase/sql/2026-12-14_sinav_sahipligi.sql)
