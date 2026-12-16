@@ -32,7 +32,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const [role, setRole] = useState<SignupRole>('student');
   const [inviteCode, setInviteCode] = useState<string>('');
   const [grade, setGrade] = useState<string>('5');
-  const [schoolName, setSchoolName] = useState<string>('');
 
   const [onaylar, setOnaylar] = useState<ReadonlySet<KvkkBelgeId>>(new Set());
   const [veliAd, setVeliAd] = useState<string>('');
@@ -84,7 +83,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               full_name: fullName.trim(),
               role: 'student',
               grade: role === 'student' && grade ? Number(grade) : null,
-              school_name: schoolName.trim() || null,
+              school_name: null,
               invite_code: role === 'teacher' ? normalizedCode : null,
               // handle_new_user tetikleyicisi kvkk_onaylari tablosuna yazar
               kvkk: {
@@ -309,21 +308,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                     </div>
                   )}
 
-                  {/* Öğrenci okul adı yazmaz: serbest metin her öğrencide farklı yazılıyordu */}
-                  {role === 'teacher' && (
-                  <div className="sm:col-span-2">
-                    <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
-                      Okul (Opsiyonel)
-                    </label>
-                    <input
-                      type="text"
-                      value={schoolName}
-                      onChange={(e) => setSchoolName(e.target.value)}
-                      placeholder="Örn: Atatürk Ortaokulu"
-                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-medium text-slate-900 focus:border-indigo-500 focus:outline-none"
-                    />
-                  </div>
-                  )}
+                  {/* Okul burada sorulmaz: öğretmen kurumlarını ilk girişte
+                      "Kurumlarınız" ekranında ekler, öğrencinin kurumu sınıftan gelir */}
                 </div>
               </>
             )}

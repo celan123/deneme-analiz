@@ -368,6 +368,8 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
         if (!match) return;
         setEnrolledClassName(match.name);
         setClassroom(match.name);
+        // Kurum sınıftan gelir (öğrenci okul yazmaz)
+        setSchoolName(match.school_name ?? '');
       })
       .catch(() => {
         /* sınıf okunamazsa öğrenci şubeyi elle seçer */
@@ -376,7 +378,7 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
       cancelled = true;
     };
   }, [isPreviewMode, profile?.id, exam.assigned_classroom_ids]);
-  const [schoolName] = useState<string>(
+  const [schoolName, setSchoolName] = useState<string>(
     initialDraft?.schoolName || profile?.school_name || ''
   );
   const [participationType, setParticipationType] = useState<ParticipationType>(

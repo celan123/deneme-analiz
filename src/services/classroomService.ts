@@ -71,7 +71,7 @@ export async function fetchTeacherClassrooms(
   let query = supabase
     .from('classrooms')
     .select(
-      'id, teacher_id, name, grade, invite_code, created_at, teacher:profiles!classrooms_teacher_id_fkey(full_name)'
+      'id, teacher_id, name, grade, invite_code, created_at, school_id, school:schools(ad), teacher:profiles!classrooms_teacher_id_fkey(full_name)'
     )
     .order('created_at', { ascending: false });
 
@@ -114,6 +114,7 @@ export async function fetchTeacherClassrooms(
 
   return classRows.map((c) => {
     const rawTeacher = Array.isArray(c.teacher) ? c.teacher[0] : c.teacher;
+    const rawSchool = Array.isArray(c.school) ? c.school[0] : c.school;
     return {
       id: c.id,
       teacher_id: c.teacher_id,
@@ -122,6 +123,8 @@ export async function fetchTeacherClassrooms(
       grade: c.grade,
       invite_code: c.invite_code,
       created_at: c.created_at,
+      school_id: c.school_id ?? null,
+      school_name: rawSchool?.ad ?? null,
       members: membersByClass.get(c.id) ?? [],
     };
   });
@@ -131,6 +134,8 @@ export async function createClassroom(params: {
   teacherId: string;
   name: string;
   grade: number | null;
+  /** Sınıfın kurumu; öğretmenin kendi kurumlarından biri olmalı */
+  schoolId: string | null;
 }): Promise<void> {
   if (!supabase) throw new Error('Supabase bağlantısı hazır değil.');
 
@@ -142,6 +147,7 @@ export async function createClassroom(params: {
       name: params.name.trim(),
       grade: params.grade,
       invite_code: inviteCode,
+      school_id: params.schoolId,
     });
 
     if (!error) return;

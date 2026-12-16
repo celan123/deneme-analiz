@@ -9,6 +9,11 @@ import {
   removeStudentFromClassroom,
   setExamClassrooms,
 } from '../services/classroomService';
+import {
+  addMySchool,
+  fetchMySchools,
+  type School,
+} from '../services/schoolService';
 import type { SmartboardPayload } from '../services/smartboardService';
 import type { ClassroomWithDetails } from '../types/classroom';
 import type { Exam, ExamStatus } from '../types/exam';
@@ -20,6 +25,7 @@ import {
 } from '../utils/examSchedule';
 import { ExamAttendanceDrawer } from './ExamAttendanceDrawer';
 import { ExamWizard } from './ExamWizard';
+import { KurumFormu } from './KurumFormu';
 import { SmartboardCodeModal } from './SmartboardCodeModal';
 
 interface TeacherLobbyProps {
@@ -129,6 +135,32 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
   const [newClassName, setNewClassName] = useState<string>('');
   const [newGrade, setNewGrade] = useState<string>('5');
   const [creatingRoom, setCreatingRoom] = useState<boolean>(false);
+  // Sınıf bir kurumun (okul, kurs, çalışma salonu) adına açılır
+  const [myKurumlar, setMyKurumlar] = useState<School[]>([]);
+  const [newSchoolId, setNewSchoolId] = useState<string>('');
+  const [showKurumFormu, setShowKurumFormu] = useState<boolean>(false);
+
+  useEffect(() => {
+    let iptal = false;
+    fetchMySchools(teacherId)
+      .then((list) => {
+        if (iptal) return;
+        setMyKurumlar(list);
+        setNewSchoolId((onceki) =>
+          list.some((k) => k.id === onceki)
+            ? onceki
+            : list.length === 1
+              ? list[0].id
+              : ''
+        );
+      })
+      .catch(() => {
+        /* kurumlar okunamazsa sınıf kurumsuz açılabilir */
+      });
+    return () => {
+      iptal = true;
+    };
+  }, [teacherId]);
 
   // "+ Yeni Sınav Hazırla" çekmecesi
   const [showCreator, setShowCreator] = useState<boolean>(false);
@@ -316,6 +348,13 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
   const handleCreateClassroom = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newClassName.trim()) return;
+    if (myKurumlar.length > 0 && !newSchoolId) {
+      setFeedback({
+        type: 'err',
+        text: 'Sınıfın hangi kurum adına açıldığını seçin.',
+      });
+      return;
+    }
 
     setCreatingRoom(true);
     setFeedback(null);
@@ -324,6 +363,7 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
         teacherId,
         name: newClassName,
         grade: newGrade ? Number(newGrade) : null,
+        schoolId: newSchoolId || null,
       });
       setNewClassName('');
       setFeedback({
@@ -771,6 +811,28 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
               className="flex-1 rounded-xl border border-slate-300 px-4 py-2 text-sm font-medium text-slate-900 focus:border-indigo-500 focus:outline-none"
             />
             <select
+              aria-label="Sınıfın kurumu"
+              value={newSchoolId}
+              onChange={(e) => {
+                if (e.target.value === '__yeni') {
+                  setShowKurumFormu(true);
+                  return;
+                }
+                setNewSchoolId(e.target.value);
+              }}
+              className="w-full sm:w-56 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-bold text-slate-800"
+            >
+              <option value="">
+                {myKurumlar.length > 0 ? 'Kurum seçin' : 'Kurum yok'}
+              </option>
+              {myKurumlar.map((k) => (
+                <option key={k.id} value={k.id}>
+                  {k.ad}
+                </option>
+              ))}
+              <option value="__yeni">+ Yeni kurum ekle</option>
+            </select>
+            <select
               value={newGrade}
               onChange={(e) => setNewGrade(e.target.value)}
               className="w-full sm:w-40 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-bold text-slate-800"
@@ -788,6 +850,30 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
               {creatingRoom ? 'Ekleniyor...' : '+ Sınıf Oluştur'}
             </button>
           </form>
+
+          {showKurumFormu && (
+            <div className="bg-white p-4 rounded-2xl border border-indigo-200 shadow-xs max-w-md space-y-2">
+              <h3 className="text-sm font-extrabold text-slate-900">
+                Yeni kurum ekle
+              </h3>
+              <p className="text-[11px] text-slate-500">
+                Çalıştığınız başka bir okul, kurs ya da çalışma salonu.
+              </p>
+              <KurumFormu
+                onKaydet={async (g) => {
+                  const yeni = await addMySchool(g);
+                  setMyKurumlar((onceki) =>
+                    [...onceki.filter((k) => k.id !== yeni.id), yeni].sort(
+                      (a, b) => a.ad.localeCompare(b.ad, 'tr')
+                    )
+                  );
+                  setNewSchoolId(yeni.id);
+                  setShowKurumFormu(false);
+                }}
+                onVazgec={() => setShowKurumFormu(false)}
+              />
+            </div>
+          )}
 
           {loadingRooms ? (
             <div className="bg-white p-6 rounded-2xl border border-slate-200 text-center text-xs font-bold text-slate-500">
@@ -821,6 +907,9 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
                         <p className="text-[11px] text-slate-500 mt-0.5">
                           {room.teacher_name} •{' '}
                           <strong>{room.members.length} öğrenci</strong>
+                        </p>
+                        <p className="text-[11px] font-semibold text-indigo-700 mt-0.5">
+                          {room.school_name ?? 'Kurum seçilmemiş'}
                         </p>
                       </div>
 
@@ -885,9 +974,6 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
                             <div className="min-w-0">
                               <p className="font-bold text-slate-900 truncate">
                                 {m.full_name}
-                              </p>
-                              <p className="text-[10px] text-slate-500 truncate">
-                                {m.school_name || 'Okul yok'}
                               </p>
                             </div>
                             <button

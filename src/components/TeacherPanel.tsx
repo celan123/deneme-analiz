@@ -82,6 +82,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
         teacherId,
         name: newClassName,
         grade: newGrade ? Number(newGrade) : null,
+        schoolId: null,
       });
       setNewClassName('');
       setFeedback({
