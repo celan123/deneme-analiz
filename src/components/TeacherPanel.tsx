@@ -46,7 +46,7 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
   const loadClassrooms = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await fetchTeacherClassrooms(teacherId, isAdmin);
+      const data = await fetchTeacherClassrooms();
       setClassrooms(data);
     } catch (err) {
       const msg =

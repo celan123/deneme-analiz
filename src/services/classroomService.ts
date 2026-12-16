@@ -1,6 +1,8 @@
 import { supabase } from '../lib/supabase';
 import type {
+  ClassroomTeacher,
   ClassroomMember,
+  SchoolClassroom,
   ClassroomWithDetails,
   StudentEnrolledClassroom,
 } from '../types/classroom';
@@ -60,24 +62,19 @@ export function generateInviteCode(
 }
 
 /**
- * Öğretmenin (veya Admin ise tüm okulun) sınıflarını ve kayıtlı öğrencilerini getirir.
+ * Öğretmenin sınıflarını (açtığı ve ortak öğretmeni olduğu; admin ise hepsi),
+ * öğretmenlerini ve kayıtlı öğrencilerini getirir. Hangi sınıfların döneceğini
+ * veritabanı kuralı belirler.
  */
-export async function fetchTeacherClassrooms(
-  teacherId: string,
-  isAdmin: boolean
-): Promise<ClassroomWithDetails[]> {
+export async function fetchTeacherClassrooms(): Promise<ClassroomWithDetails[]> {
   if (!supabase) throw new Error('Supabase bağlantısı hazır değil.');
 
-  let query = supabase
+  const query = supabase
     .from('classrooms')
     .select(
       'id, teacher_id, name, grade, invite_code, created_at, school_id, school:schools(ad), teacher:profiles!classrooms_teacher_id_fkey(full_name)'
     )
     .order('created_at', { ascending: false });
-
-  if (!isAdmin) {
-    query = query.eq('teacher_id', teacherId);
-  }
 
   const { data: classRows, error: classErr } = await query;
   if (classErr) throw classErr;
@@ -112,13 +109,35 @@ export async function fetchTeacherClassrooms(
     membersByClass.set(row.classroom_id, list);
   }
 
+  // Sınıfların öğretmenleri ve bekleyen katılma istekleri
+  const teachersByClass = new Map<string, ClassroomTeacher[]>();
+  const { data: teacherRows } = await supabase.rpc('get_classroom_teachers');
+  for (const t of (teacherRows ?? []) as (ClassroomTeacher & {
+    classroom_id: string;
+  })[]) {
+    const list = teachersByClass.get(t.classroom_id) ?? [];
+    list.push({ teacher_id: t.teacher_id, full_name: t.full_name, durum: t.durum });
+    teachersByClass.set(t.classroom_id, list);
+  }
+
   return classRows.map((c) => {
     const rawTeacher = Array.isArray(c.teacher) ? c.teacher[0] : c.teacher;
     const rawSchool = Array.isArray(c.school) ? c.school[0] : c.school;
+    const teachers = teachersByClass.get(c.id) ?? [
+      {
+        teacher_id: c.teacher_id,
+        full_name: rawTeacher?.full_name ?? 'Öğretmen',
+        durum: 'ONAYLI' as const,
+      },
+    ];
     return {
       id: c.id,
       teacher_id: c.teacher_id,
-      teacher_name: rawTeacher?.full_name ?? 'Öğretmen',
+      teacher_name: teachers
+        .filter((t) => t.durum === 'ONAYLI')
+        .map((t) => t.full_name)
+        .join(', '),
+      teachers,
       name: c.name,
       grade: c.grade,
       invite_code: c.invite_code,
@@ -220,6 +239,60 @@ export async function assignExamToClassroom(
     })
     .eq('id', examId);
 
+  if (error) throw error;
+}
+
+/** Öğretmenin kurumlarındaki, henüz öğretmeni olmadığı sınıflar. */
+export async function fetchSchoolClassrooms(): Promise<SchoolClassroom[]> {
+  if (!supabase) throw new Error('Supabase bağlantısı hazır değil.');
+  const { data, error } = await supabase.rpc('list_school_classrooms');
+  if (error) throw error;
+  return (data ?? []) as SchoolClassroom[];
+}
+
+/** Kurumdaki bir sınıfa öğretmen olarak katılma isteği gönderir. */
+export async function requestClassroomJoin(classroomId: string): Promise<void> {
+  if (!supabase) throw new Error('Supabase bağlantısı hazır değil.');
+  const { error } = await supabase.rpc('request_classroom_join', {
+    p_classroom_id: classroomId,
+  });
+  if (error) throw error;
+}
+
+/** Sınıfın onaylı öğretmeni bekleyen isteği onaylar ya da reddeder. */
+export async function decideClassroomRequest(
+  classroomId: string,
+  teacherId: string,
+  onay: boolean
+): Promise<void> {
+  if (!supabase) throw new Error('Supabase bağlantısı hazır değil.');
+  const { error } = await supabase.rpc('decide_classroom_request', {
+    p_classroom_id: classroomId,
+    p_teacher_id: teacherId,
+    p_onay: onay,
+  });
+  if (error) throw error;
+}
+
+/** Öğretmen sınıftan ayrılır ya da katılma isteğini geri alır. */
+export async function leaveClassroom(classroomId: string): Promise<void> {
+  if (!supabase) throw new Error('Supabase bağlantısı hazır değil.');
+  const { error } = await supabase.rpc('leave_classroom', {
+    p_classroom_id: classroomId,
+  });
+  if (error) throw error;
+}
+
+/** Onaylı öğretmen başka bir öğretmeni sınıftan çıkarır. */
+export async function removeClassroomTeacher(
+  classroomId: string,
+  teacherId: string
+): Promise<void> {
+  if (!supabase) throw new Error('Supabase bağlantısı hazır değil.');
+  const { error } = await supabase.rpc('remove_classroom_teacher', {
+    p_classroom_id: classroomId,
+    p_teacher_id: teacherId,
+  });
   if (error) throw error;
 }
 

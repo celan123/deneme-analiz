@@ -3,8 +3,13 @@ import { supabase } from '../lib/supabase';
 import { updateExamSettings } from '../services/adminService';
 import {
   createClassroom,
+  decideClassroomRequest,
   deleteClassroom,
+  fetchSchoolClassrooms,
   fetchTeacherClassrooms,
+  leaveClassroom,
+  removeClassroomTeacher,
+  requestClassroomJoin,
   regenerateClassroomCode,
   removeStudentFromClassroom,
   setExamClassrooms,
@@ -15,7 +20,11 @@ import {
   type School,
 } from '../services/schoolService';
 import type { SmartboardPayload } from '../services/smartboardService';
-import type { ClassroomWithDetails } from '../types/classroom';
+import type {
+  ClassroomTeacher,
+  ClassroomWithDetails,
+  SchoolClassroom,
+} from '../types/classroom';
 import type { Exam, ExamStatus } from '../types/exam';
 import {
   formatScheduleWindow,
@@ -167,7 +176,7 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
   const loadClassrooms = useCallback(async () => {
     setLoadingRooms(true);
     try {
-      const data = await fetchTeacherClassrooms(teacherId, isAdmin);
+      const data = await fetchTeacherClassrooms();
       setClassrooms(data);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Sınıflar yüklenemedi.';
@@ -175,7 +184,117 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
     } finally {
       setLoadingRooms(false);
     }
-  }, [teacherId, isAdmin]);
+  }, []);
+
+  // Kurumumdaki diğer sınıflar: öğretmen katılma isteği gönderir, sınıfın
+  // onaylı öğretmenlerinden biri onaylar; onaylanan öğretmen sahip olur.
+  const [schoolRooms, setSchoolRooms] = useState<SchoolClassroom[]>([]);
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const loadSchoolRooms = useCallback(async () => {
+    try {
+      setSchoolRooms(await fetchSchoolClassrooms());
+    } catch {
+      setSchoolRooms([]);
+    }
+  }, []);
+  useEffect(() => {
+    let iptal = false;
+    fetchSchoolClassrooms()
+      .then((list) => {
+        if (!iptal) setSchoolRooms(list);
+      })
+      .catch(() => {
+        /* liste okunamazsa bölüm görünmez */
+      });
+    return () => {
+      iptal = true;
+    };
+  }, [teacherId]);
+
+  const pendingCount = useMemo(
+    () =>
+      classrooms.reduce(
+        (n, c) => n + c.teachers.filter((t) => t.durum === 'BEKLIYOR').length,
+        0
+      ),
+    [classrooms]
+  );
+
+  const runTeacherAction = async (
+    key: string,
+    action: () => Promise<void>,
+    okText: string
+  ) => {
+    setBusyKey(key);
+    setFeedback(null);
+    try {
+      await action();
+      setFeedback({ type: 'ok', text: okText });
+      await Promise.all([loadClassrooms(), loadSchoolRooms()]);
+    } catch (err) {
+      const msg = (err as { message?: string })?.message || 'İşlem yapılamadı.';
+      setFeedback({ type: 'err', text: msg });
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleRequestJoin = (room: SchoolClassroom) =>
+    runTeacherAction(
+      `join-${room.id}`,
+      () => requestClassroomJoin(room.id),
+      `"${room.name}" için katılma isteği gönderildi. Sınıfın öğretmeni onaylayınca sınıflarında görünecek.`
+    );
+
+  const handleCancelRequest = (room: SchoolClassroom) =>
+    runTeacherAction(
+      `join-${room.id}`,
+      () => leaveClassroom(room.id),
+      `"${room.name}" isteği geri alındı.`
+    );
+
+  const handleDecide = (
+    room: ClassroomWithDetails,
+    t: ClassroomTeacher,
+    onay: boolean
+  ) =>
+    runTeacherAction(
+      `karar-${room.id}-${t.teacher_id}`,
+      () => decideClassroomRequest(room.id, t.teacher_id, onay),
+      onay
+        ? `${t.full_name} artık "${room.name}" sınıfının öğretmeni.`
+        : `${t.full_name} isteği reddedildi.`
+    );
+
+  const handleLeaveClassroom = (room: ClassroomWithDetails) => {
+    if (
+      !window.confirm(
+        `"${room.name}" sınıfından ayrılmak istiyor musun? Sınıf ve öğrencileri diğer öğretmenlerde kalır.`
+      )
+    ) {
+      return;
+    }
+    void runTeacherAction(
+      `ayril-${room.id}`,
+      () => leaveClassroom(room.id),
+      `"${room.name}" sınıfından ayrıldın.`
+    );
+  };
+
+  const handleRemoveTeacher = (room: ClassroomWithDetails, t: ClassroomTeacher) => {
+    if (
+      !window.confirm(
+        `${t.full_name} adlı öğretmeni "${room.name}" sınıfından çıkarmak istiyor musun?`
+      )
+    ) {
+      return;
+    }
+    void runTeacherAction(
+      `cikar-${room.id}-${t.teacher_id}`,
+      () => removeClassroomTeacher(room.id, t.teacher_id),
+      `${t.full_name} sınıftan çıkarıldı.`
+    );
+  };
 
   const loadTeacherInvites = useCallback(async () => {
     if (!supabase) return;
@@ -574,6 +693,11 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
           }`}
         >
           Sınıflarım ({classrooms.length})
+          {pendingCount > 0 && (
+            <span className="ml-1.5 px-1.5 py-0.5 rounded-full bg-amber-500 text-white text-[10px] font-black align-middle">
+              {pendingCount} istek
+            </span>
+          )}
         </button>
       </div>
 
@@ -875,6 +999,62 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
             </div>
           )}
 
+          {schoolRooms.length > 0 && (
+            <details className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
+              <summary className="text-sm font-extrabold text-slate-900 cursor-pointer select-none">
+                Kurumumdaki diğer sınıflar ({schoolRooms.length})
+              </summary>
+              <p className="mt-1 text-[11px] text-slate-500">
+                Aynı kurumdaki bir sınıfa öğretmen olarak katılabilirsin;
+                öğrencilere yeni kod gerekmez. Sınıfın öğretmenlerinden biri
+                onaylayınca sınıf senin de olur.
+              </p>
+              <ul className="mt-3 space-y-2">
+                {schoolRooms.map((r) => (
+                  <li
+                    key={r.id}
+                    className="flex items-center justify-between gap-2 p-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-bold text-slate-900">
+                        {r.name}
+                        {r.grade ? ` • ${r.grade}. Sınıf` : ''}
+                      </p>
+                      <p className="text-[11px] text-slate-500 truncate">
+                        {r.school_name} • {r.teachers ?? 'Öğretmen'} •{' '}
+                        {r.member_count} öğrenci
+                      </p>
+                    </div>
+                    {r.my_status === 'BEKLIYOR' ? (
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span className="text-[11px] font-bold text-amber-700">
+                          Onay bekliyor
+                        </span>
+                        <button
+                          type="button"
+                          disabled={busyKey === `join-${r.id}`}
+                          onClick={() => handleCancelRequest(r)}
+                          className="px-2 py-1 rounded-lg bg-white border border-slate-300 text-slate-600 text-[11px] font-bold cursor-pointer disabled:opacity-40"
+                        >
+                          Geri al
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={busyKey === `join-${r.id}`}
+                        onClick={() => handleRequestJoin(r)}
+                        className="shrink-0 px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold cursor-pointer disabled:opacity-40"
+                      >
+                        Katılma isteği gönder
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+
           {loadingRooms ? (
             <div className="bg-white p-6 rounded-2xl border border-slate-200 text-center text-xs font-bold text-slate-500">
               Sınıflar yükleniyor...
@@ -913,14 +1093,85 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
                         </p>
                       </div>
 
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteClassroom(room)}
-                        className="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-bold cursor-pointer"
-                      >
-                        Sil
-                      </button>
+                      {room.teachers.filter((t) => t.durum === 'ONAYLI').length > 1 &&
+                      room.teachers.some((t) => t.teacher_id === teacherId) ? (
+                        <button
+                          type="button"
+                          disabled={busyKey === `ayril-${room.id}`}
+                          onClick={() => handleLeaveClassroom(room)}
+                          className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold cursor-pointer shrink-0"
+                        >
+                          Ayrıl
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteClassroom(room)}
+                          className="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-bold cursor-pointer"
+                        >
+                          Sil
+                        </button>
+                      )}
                     </div>
+
+                    {room.teachers.filter((t) => t.durum === 'ONAYLI').length > 1 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {room.teachers
+                          .filter((t) => t.durum === 'ONAYLI')
+                          .map((t) => (
+                            <span
+                              key={t.teacher_id}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[11px] font-semibold"
+                            >
+                              {t.full_name}
+                              {t.teacher_id === teacherId ? ' (sen)' : ''}
+                              {t.teacher_id !== teacherId && (
+                                <button
+                                  type="button"
+                                  aria-label={`${t.full_name} sınıftan çıkar`}
+                                  disabled={busyKey === `cikar-${room.id}-${t.teacher_id}`}
+                                  onClick={() => handleRemoveTeacher(room, t)}
+                                  className="text-slate-400 hover:text-rose-600 font-black cursor-pointer"
+                                >
+                                  ×
+                                </button>
+                              )}
+                            </span>
+                          ))}
+                      </div>
+                    )}
+
+                    {room.teachers
+                      .filter((t) => t.durum === 'BEKLIYOR')
+                      .map((t) => (
+                        <div
+                          key={t.teacher_id}
+                          className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-xs space-y-2"
+                        >
+                          <p className="font-bold text-amber-900">
+                            {t.full_name} bu sınıfa öğretmen olarak katılmak
+                            istiyor.
+                          </p>
+                          <div className="flex gap-2">
+                            <button
+                              type="button"
+                              disabled={busyKey === `karar-${room.id}-${t.teacher_id}`}
+                              onClick={() => handleDecide(room, t, true)}
+                              className="flex-1 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold cursor-pointer disabled:opacity-40"
+                            >
+                              Onayla
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busyKey === `karar-${room.id}-${t.teacher_id}`}
+                              onClick={() => handleDecide(room, t, false)}
+                              className="flex-1 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-700 text-[11px] font-bold cursor-pointer disabled:opacity-40"
+                            >
+                              Reddet
+                            </button>
+                          </div>
+                        </div>
+                      ))}
 
                     <div className="p-3 rounded-xl bg-slate-900 text-white flex items-center justify-between gap-2">
                       <div>

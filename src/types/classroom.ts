@@ -7,10 +7,32 @@ export interface ClassroomMember {
   classroom: string | null;
 }
 
+/** Sınıfın öğretmeni: ONAYLI (sahip) ya da katılma isteği BEKLIYOR */
+export interface ClassroomTeacher {
+  teacher_id: string;
+  full_name: string;
+  durum: 'ONAYLI' | 'BEKLIYOR';
+}
+
+/** Öğretmenin kurumundaki, henüz öğretmeni olmadığı sınıf */
+export interface SchoolClassroom {
+  id: string;
+  name: string;
+  grade: number | null;
+  school_name: string;
+  /** Onaylı öğretmenlerin adları, virgülle */
+  teachers: string | null;
+  member_count: number;
+  /** BEKLIYOR: isteği gönderilmiş; null: istek yok */
+  my_status: 'BEKLIYOR' | null;
+}
+
 export interface ClassroomWithDetails {
   id: string;
   teacher_id: string;
+  /** Onaylı öğretmenlerin adları, virgülle */
   teacher_name: string;
+  teachers: ClassroomTeacher[];
   name: string;
   grade: number | null;
   invite_code: string;
