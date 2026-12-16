@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { IL_ILCE, ILLER } from '../data/ilIlce';
 import {
+  fetchIlceOkullari,
   kurumHataMetni,
   type KurumGirdisi,
   type KurumTuru,
@@ -40,9 +41,46 @@ export const KurumFormu: React.FC<KurumFormuProps> = ({
   const ilceler = il ? (IL_ILCE[il] ?? []) : [];
   const kodZorunlu = tur === 'OKUL';
 
+  // Okul eklerken ilçenin kayıtlı okulları listeden seçilir (ad ve kod hazır
+  // gelir); listede olmayan okul elle yazılır. Kod tamamlarken liste yok.
+  const [liste, setListe] = useState<{ anahtar: string; okullar: School[] } | null>(null);
+  const [secili, setSecili] = useState<string>('');
+  const [elle, setElle] = useState<boolean>(false);
+  const listeAnahtari = !mevcut && tur === 'OKUL' && il && ilce ? `${il}|${ilce}` : null;
+  useEffect(() => {
+    if (!listeAnahtari) return;
+    const [lIl, lIlce] = listeAnahtari.split('|');
+    let iptal = false;
+    fetchIlceOkullari(lIl, lIlce)
+      .then((okullar) => {
+        if (!iptal) setListe({ anahtar: listeAnahtari, okullar });
+      })
+      .catch(() => {
+        /* liste okunamazsa okul elle yazılır */
+      });
+    return () => {
+      iptal = true;
+    };
+  }, [listeAnahtari]);
+  const okullar = liste && liste.anahtar === listeAnahtari ? liste.okullar : [];
+  const listeModu = okullar.length > 0 && !elle;
+
+  // İl ya da ilçe değişince listeden seçilen okul bırakılır
+  const konumDegisti = () => {
+    if (secili) {
+      setAd('');
+      setKod('');
+    }
+    setSecili('');
+    setElle(false);
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!il || !ilce) return setHata('Lütfen il ve ilçe seçin.');
+    if (listeModu && !secili) {
+      return setHata('Listeden okulunuzu seçin; listede yoksa "Listede yok" seçeneğini kullanın.');
+    }
     if (ad.trim().length < 3) return setHata('Lütfen kurumun adını yazın.');
     if (kodZorunlu ? !/^[0-9]{6}$/.test(kod) : kod !== '' && !/^[0-9]{6}$/.test(kod)) {
       return setHata('Kurum kodu 6 haneli bir sayı olmalı.');
@@ -99,6 +137,7 @@ export const KurumFormu: React.FC<KurumFormuProps> = ({
             onChange={(e) => {
               setIl(e.target.value);
               setIlce('');
+              konumDegisti();
             }}
             className={alanSinifi}
           >
@@ -118,7 +157,10 @@ export const KurumFormu: React.FC<KurumFormuProps> = ({
             id="kurum-ilce"
             value={ilce}
             disabled={!il}
-            onChange={(e) => setIlce(e.target.value)}
+            onChange={(e) => {
+              setIlce(e.target.value);
+              konumDegisti();
+            }}
             className={alanSinifi}
           >
             <option value="">{il ? 'Seçin' : 'Önce il'}</option>
@@ -131,6 +173,47 @@ export const KurumFormu: React.FC<KurumFormuProps> = ({
         </div>
       </div>
 
+      {listeModu && (
+        <div>
+          <label htmlFor="kurum-okul" className={etiketSinifi}>
+            Okul
+          </label>
+          <select
+            id="kurum-okul"
+            value={secili}
+            onChange={(e) => {
+              if (e.target.value === '__elle') {
+                setElle(true);
+                setSecili('');
+                setAd('');
+                setKod('');
+                return;
+              }
+              const o = okullar.find((x) => x.id === e.target.value);
+              setSecili(o?.id ?? '');
+              setAd(o?.ad ?? '');
+              setKod(o?.kurum_kodu ?? '');
+            }}
+            className={alanSinifi}
+          >
+            <option value="">Okulunuzu seçin</option>
+            {okullar.map((o) => (
+              <option key={o.id} value={o.id}>
+                {o.ad}
+              </option>
+            ))}
+            <option value="__elle">Listede yok, elle yazacağım</option>
+          </select>
+          {secili && (
+            <p className="mt-1 text-[11px] text-slate-500">
+              MEB kurum kodu: <strong className="font-mono">{kod}</strong>
+            </p>
+          )}
+        </div>
+      )}
+
+      {!listeModu && (
+      <>
       <div>
         <label htmlFor="kurum-ad" className={etiketSinifi}>
           {tur === 'OKUL' ? 'Okul Adı' : 'Kurum Adı'}
@@ -169,6 +252,8 @@ export const KurumFormu: React.FC<KurumFormuProps> = ({
             : 'MEB izinli kurslarda vardır; yoksa boş bırakın.'}
         </p>
       </div>
+      </>
+      )}
 
       {hata && (
         <p

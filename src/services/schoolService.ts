@@ -38,6 +38,21 @@ export async function fetchMySchools(userId: string): Promise<School[]> {
   return list.sort((a, b) => a.ad.localeCompare(b.ad, 'tr'));
 }
 
+/** Bir ilçenin kodu kayıtlı okulları (ada göre); listeden seçim için. */
+export async function fetchIlceOkullari(il: string, ilce: string): Promise<School[]> {
+  if (!supabase) throw new Error('Supabase bağlantısı hazır değil.');
+  const { data, error } = await supabase
+    .from('schools')
+    .select(KURUM_ALANLARI)
+    .eq('tur', 'OKUL')
+    .eq('il', il)
+    .eq('ilce', ilce)
+    .not('kurum_kodu', 'is', null)
+    .order('ad');
+  if (error) throw error;
+  return ((data ?? []) as School[]).sort((a, b) => a.ad.localeCompare(b.ad, 'tr'));
+}
+
 /** Öğretmenin kurumlarına ekler; aynı kod (ya da aynı adlı kodsuz kurs) varsa ona bağlar. */
 export async function addMySchool(k: KurumGirdisi): Promise<School> {
   if (!supabase) throw new Error('Supabase bağlantısı hazır değil.');
