@@ -13,6 +13,7 @@ import {
   type PendingSubmission,
 } from '../services/pendingSubmissions';
 import { fetchStudentCompletedExams } from '../services/examService';
+import { fetchStudentClassrooms } from '../services/classroomService';
 import { createStudentRecordId } from '../utils/studentId';
 import { FormattedQuestionText } from './FormattedQuestionText';
 import type { UserProfile } from '../types/auth';
@@ -163,7 +164,7 @@ function loadExamDraft(key: string): ExamDraftSnapshot | null {
         typeof parsed.deadlineMs === 'number' ? parsed.deadlineMs : null,
       fullName: typeof parsed.fullName === 'string' ? parsed.fullName : '',
       classroom:
-        typeof parsed.classroom === 'string' ? parsed.classroom : '8-A',
+        typeof parsed.classroom === 'string' ? parsed.classroom : '',
       schoolName:
         typeof parsed.schoolName === 'string' ? parsed.schoolName : '',
       participationType:
@@ -346,9 +347,36 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
     initialDraft?.fullName || profile?.full_name || ''
   );
   const [classroom, setClassroom] = useState<string>(
-    initialDraft?.classroom || profile?.classroom || '8-A'
+    initialDraft?.classroom || profile?.classroom || 'Bireysel'
   );
-  const [schoolName, setSchoolName] = useState<string>(
+  // Öğrencinin üye olduğu ve sınavın atandığı sınıfın adı; bulunursa şube buradan
+  // gelir ve öğrenci değiştiremez (eskiden boş şube 8-A'ya düşüyordu).
+  const [enrolledClassName, setEnrolledClassName] = useState<string | null>(
+    null
+  );
+
+  useEffect(() => {
+    if (isPreviewMode || !profile?.id) return;
+    let cancelled = false;
+    const assignedIds = new Set(exam.assigned_classroom_ids ?? []);
+    fetchStudentClassrooms()
+      .then((list) => {
+        if (cancelled || list.length === 0) return;
+        const match =
+          list.find((c) => assignedIds.has(c.classroom_id)) ??
+          (list.length === 1 ? list[0] : null);
+        if (!match) return;
+        setEnrolledClassName(match.name);
+        setClassroom(match.name);
+      })
+      .catch(() => {
+        /* sınıf okunamazsa öğrenci şubeyi elle seçer */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isPreviewMode, profile?.id, exam.assigned_classroom_ids]);
+  const [schoolName] = useState<string>(
     initialDraft?.schoolName || profile?.school_name || ''
   );
   const [participationType, setParticipationType] = useState<ParticipationType>(
@@ -1076,8 +1104,16 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
                   htmlFor="student-classroom"
                   className="block text-xs font-bold text-slate-600 uppercase tracking-wider mb-1"
                 >
-                  Şube / Seviye
+                  {enrolledClassName ? 'Sınıfın' : 'Şube / Seviye'}
                 </label>
+                {enrolledClassName ? (
+                  <p
+                    id="student-classroom"
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm font-bold text-slate-900"
+                  >
+                    {enrolledClassName}
+                  </p>
+                ) : (
                 <select
                   id="student-classroom"
                   value={classroom}
@@ -1095,20 +1131,8 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
                   <option value="8-C">8-C Şubesi</option>
                   <option value="Bireysel">Bireysel / YKS</option>
                 </select>
+                )}
               </div>
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold text-slate-600 uppercase tracking-wider mb-1">
-                Okul Adı (Opsiyonel)
-              </label>
-              <input
-                type="text"
-                placeholder="Örn: Atatürk Ortaokulu"
-                value={schoolName}
-                onChange={(e) => setSchoolName(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-medium text-slate-900 focus:border-indigo-500 focus:outline-none"
-              />
             </div>
 
             {isLockedMode ? (

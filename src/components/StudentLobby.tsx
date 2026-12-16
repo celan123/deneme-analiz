@@ -607,6 +607,8 @@ export const StudentLobby: React.FC<StudentLobbyProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          {/* Seviye yalnızca arşiv/keşif listesini süzer; o bölme gizliyken kutu da gizli */}
+          {!ONLY_ASSIGNED_EXAMS && (
           <div className="bg-slate-800/80 border border-slate-700 rounded-xl px-3 py-1.5 flex items-center gap-2">
             <label
               htmlFor="lobby-grade-select"
@@ -632,6 +634,7 @@ export const StudentLobby: React.FC<StudentLobbyProps> = ({
               <option value="12">12. Sınıf / YKS</option>
             </select>
           </div>
+          )}
 
           <div className="bg-slate-800/80 border border-slate-700 rounded-xl px-3.5 py-1.5 flex items-center gap-2">
             <span className="text-[10px] text-slate-400 font-bold uppercase">
