@@ -13,8 +13,10 @@ import { StudentPostExamReport } from './components/StudentPostExamReport';
 import { ResultsPendingCard } from './components/ResultsPendingCard';
 import { TeacherLobby } from './components/TeacherLobby';
 import { KvkkGirisEkrani } from './components/KvkkGirisEkrani';
+import { OkulBilgisiEkrani } from './components/OkulBilgisiEkrani';
 import { useAuth } from './contexts/AuthContext';
 import { useKvkkDurumu } from './contexts/useKvkkDurumu';
+import { useOkulDurumu } from './contexts/useOkulDurumu';
 import rawExamData from './data/mockExamData.json';
 import { isSupabaseConfigured } from './lib/supabase';
 import {  fetchAllExams,  fetchExamDataset,  refreshExamResults,  submitStudentExam,} from './services/examService';
@@ -57,6 +59,7 @@ function App() {
   const { user, profile, authLoading, signOut, refreshProfile } = useAuth();
   const userId = user?.id ?? null;
   const kvkk = useKvkkDurumu(userId, profile?.role);
+  const okul = useOkulDurumu(userId, profile?.role);
   const [isReviewRoute, setIsReviewRoute] = useState<boolean>(
   () => window.location.pathname.startsWith('/inceleme')
 );
@@ -257,6 +260,20 @@ function App() {
         userId={userId}
         rol={kvkk.eksikRol}
         onTamam={kvkk.tamamla}
+        onSignOut={signOut}
+      />
+    );
+  }
+  if (userId && okul.durum) {
+    return (
+      <OkulBilgisiEkrani
+        key={userId}
+        mevcut={okul.okul}
+        ertelenebilir={okul.durum === 'KODSUZ'}
+        onTamam={() => {
+          okul.tamamla();
+          void refreshProfile();
+        }}
         onSignOut={signOut}
       />
     );
