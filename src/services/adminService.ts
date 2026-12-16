@@ -1,7 +1,8 @@
 import { generateExamCode } from '../utils/codeGenerator';
 import {
   inferGradeFromOutcomeCode,
-  questionFingerprint,
+  type PoolCheckRow,
+  type PoolUnitRef,
 } from '../utils/questionValidator';
 import { supabase } from '../lib/supabase';
 import type { UserProfile, UserRole } from '../types/auth';
@@ -26,30 +27,34 @@ type PoolQuestionWithWeek = PoolQuestion & {
 };
 
 /**
- * Havuzdaki tüm soruların parmak izi -> soru kimliği eşlemesini döndürür
- * (kopya tespiti için). Supabase'in 1000 satır sınırına takılmamak için
- * sayfa sayfa çeker.
+ * Kopya kontrolü için yalnızca verilen ünitelerin (ders + sınıf + ünite)
+ * havuz sorularını okur; havuzun tamamı hiçbir zaman indirilmez.
+ * Bir ünite 1000 sorudan fazlaysa sayfa sayfa çeker.
  */
-export async function fetchPoolFingerprintMap(): Promise<Map<string, string>> {
+export async function fetchUnitPoolRows(
+  units: PoolUnitRef[]
+): Promise<PoolCheckRow[]> {
   if (!supabase) throw new Error('Supabase bağlantısı hazır değil.');
 
-  const map = new Map<string, string>();
+  const rows: PoolCheckRow[] = [];
   const pageSize = 1000;
-  for (let from = 0; ; from += pageSize) {
-    const { data, error } = await supabase
-      .from('question_pool')
-      .select('id, question_text, options')
-      .order('created_at', { ascending: true })
-      .range(from, from + pageSize - 1);
+  for (const ref of units) {
+    for (let from = 0; ; from += pageSize) {
+      const { data, error } = await supabase
+        .from('question_pool')
+        .select('id, subject, grade, unit, question_text, options, archived_at')
+        .eq('subject', ref.subject)
+        .eq('grade', ref.grade)
+        .eq('unit', ref.unit)
+        .order('id', { ascending: true })
+        .range(from, from + pageSize - 1);
 
-    if (error) throw error;
-    for (const row of data ?? []) {
-      const fp = questionFingerprint(row.question_text, row.options);
-      if (!map.has(fp)) map.set(fp, row.id);
+      if (error) throw error;
+      rows.push(...((data ?? []) as PoolCheckRow[]));
+      if (!data || data.length < pageSize) break;
     }
-    if (!data || data.length < pageSize) break;
   }
-  return map;
+  return rows;
 }
 
 // Hem sayı (9) hem de soru üretim promptundaki yazı biçimini ("9. Hafta") kabul eder.

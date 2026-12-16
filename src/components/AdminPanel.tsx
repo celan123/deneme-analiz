@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   fetchAllProfiles,
-  fetchPoolFingerprintMap,
   fetchPoolQuestionById,
   fetchPoolSummary,
   fetchPoolUnitQuestions,
@@ -19,6 +18,7 @@ import {
 import type { UserProfile, UserRole } from '../types/auth';
 import type { PoolQuestion, ValidOption } from '../types/exam';
 import { validateAgentQuestions } from '../utils/questionValidator';
+import { useUnitPoolIndex } from '../hooks/useUnitPoolIndex';
 import { ImportValidationReport } from './ImportValidationReport';
 import { QuestionHoverPreview } from './QuestionHoverPreview';
 import { ReviewTrackingTab } from './ReviewTrackingTab';
@@ -80,10 +80,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [showJsonImporter, setShowJsonImporter] = useState<boolean>(false);
   const [rawPoolJson, setRawPoolJson] = useState<string>('');
   const [importingPool, setImportingPool] = useState<boolean>(false);
-  const [poolFingerprints, setPoolFingerprints] = useState<Map<
-    string,
-    string
-  > | null>(null);
+  // Havuza ekleme sonrası kopya kontrolünün üniteyi yeniden okuması için
+  const [poolCheckVersion, setPoolCheckVersion] = useState<number>(0);
 
   // CANLI SORU DÜZENLEME VE HOVER ÖNİZLEME STATE'LERİ
   const [editingQuestion, setEditingQuestion] = useState<PoolQuestion | null>(
@@ -166,47 +164,40 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     void loadUnit();
   }, [loadUnit]);
 
-  // JSON ekleme açıldığında kopya kontrolü için havuz parmak izlerini çek
-  useEffect(() => {
-    if (!showJsonImporter || poolFingerprints) return;
-    let cancelled = false;
-    fetchPoolFingerprintMap()
-      .then((map) => {
-        if (!cancelled) setPoolFingerprints(map);
-      })
-      .catch((err) => {
-        if (!cancelled)
-          setFeedback({
-            type: 'err',
-            text: `Kopya kontrolü için havuz okunamadı: ${
-              err instanceof Error ? err.message : String(err)
-            }`,
-          });
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [showJsonImporter, poolFingerprints]);
-
-  // Yapıştırılan JSON'u canlı ayrıştır ve kurallara göre doğrula
-  const poolImport = useMemo(() => {
-    if (!rawPoolJson.trim()) return { results: [], parseError: null };
+  // Yapıştırılan JSON'u canlı ayrıştır
+  const poolParsed = useMemo(() => {
+    if (!rawPoolJson.trim()) return { list: null as unknown[] | null, parseError: null };
     try {
       const parsed = JSON.parse(cleanJsonText(rawPoolJson));
       const list: unknown[] = Array.isArray(parsed) ? parsed : [parsed];
-      return {
-        results: validateAgentQuestions(list, poolFingerprints ?? new Map()),
-        parseError: list.length === 0 ? 'JSON dizisi boş.' : null,
-      };
+      return { list, parseError: list.length === 0 ? 'JSON dizisi boş.' : null };
     } catch (err) {
       return {
-        results: [],
+        list: null,
         parseError: `JSON ayrıştırma hatası: ${
           err instanceof Error ? err.message : 'geçersiz format'
         }`,
       };
     }
-  }, [rawPoolJson, poolFingerprints]);
+  }, [rawPoolJson]);
+
+  // Kopya kontrolü: yalnızca JSON'daki ünitelerin (ders + sınıf + ünite) havuz soruları
+  const { index: poolIndex, error: poolCheckError } = useUnitPoolIndex(
+    poolParsed.list,
+    showJsonImporter,
+    poolCheckVersion
+  );
+
+  // Kurallara ve ünitedeki havuz sorularına göre doğrula
+  const poolImport = useMemo(
+    () => ({
+      results: poolParsed.list
+        ? validateAgentQuestions(poolParsed.list, poolIndex ?? new Map())
+        : [],
+      parseError: poolParsed.parseError,
+    }),
+    [poolParsed, poolIndex]
+  );
 
   const poolImportReady = poolImport.results.filter(
     (r) => r.isValid && !r.existingPoolId
@@ -383,7 +374,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   };
 
   const handleImportToPool = async () => {
-    if (!rawPoolJson.trim() || !poolFingerprints) return;
+    if (!rawPoolJson.trim() || !poolIndex || poolCheckError) return;
     setImportingPool(true);
     setFeedback(null);
 
@@ -417,7 +408,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
       setRawPoolJson('');
       setShowJsonImporter(false);
-      setPoolFingerprints(null);
+      setPoolCheckVersion((v) => v + 1);
       setFeedback({
         type: notes.length > 0 ? 'err' : 'ok',
         text:
@@ -720,14 +711,16 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 <ImportValidationReport
                   results={poolImport.results}
                   mode="pool"
-                  checkingPool={!poolFingerprints}
+                  checkingPool={poolIndex === null}
+                  poolError={poolCheckError}
                 />
                 <div className="flex justify-end">
                   <button
                     type="button"
                     disabled={
                       importingPool ||
-                      !poolFingerprints ||
+                      !poolIndex ||
+                      Boolean(poolCheckError) ||
                       poolImportReady.length === 0
                     }
                     onClick={handleImportToPool}

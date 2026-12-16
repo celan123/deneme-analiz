@@ -6,12 +6,15 @@ interface ImportValidationReportProps {
   /** pool: havuzda olan soru atlanır. exam: havuzdaki mevcut soru kullanılır. */
   mode: 'pool' | 'exam';
   checkingPool?: boolean;
+  /** Ünite havuzu okunamadıysa hata mesajı (kopya kontrolü yapılamadı) */
+  poolError?: string | null;
 }
 
 export const ImportValidationReport: React.FC<ImportValidationReportProps> = ({
   results,
   mode,
   checkingPool = false,
+  poolError = null,
 }) => {
   if (results.length === 0) return null;
 
@@ -51,7 +54,14 @@ export const ImportValidationReport: React.FC<ImportValidationReportProps> = ({
           </span>
         )}
         {checkingPool && (
-          <span className="text-slate-400 font-semibold">Havuz kontrol ediliyor…</span>
+          <span className="text-slate-400 font-semibold">
+            Ünitedeki havuz soruları kontrol ediliyor…
+          </span>
+        )}
+        {poolError && (
+          <span className="text-rose-600 font-semibold">
+            Havuz kontrolü yapılamadı: {poolError}
+          </span>
         )}
       </div>
 

@@ -1,8 +1,8 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { fetchPoolFingerprintMap } from '../services/adminService';
+import React, { useMemo, useState } from 'react';
 import { createExamFromAgentJson } from '../services/examService';
 import type { AgentQuestionInput, ValidOption } from '../types/exam';
 import { validateAgentQuestions } from '../utils/questionValidator';
+import { useUnitPoolIndex } from '../hooks/useUnitPoolIndex';
 import { ImportValidationReport } from './ImportValidationReport';
 import { SvgPreview } from './SvgPreview';
 import { OptionContent } from './OptionContent';
@@ -40,63 +40,44 @@ export const ExamImportView: React.FC<ExamImportViewProps> = ({
   const [saving, setSaving] = useState<boolean>(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
-  // Kopya kontrolü için havuzdaki soruların parmak izleri
-  const [poolFingerprints, setPoolFingerprints] = useState<Map<
-    string,
-    string
-  > | null>(null);
-
-  useEffect(() => {
-    if (!isLiveDb) return;
-    let cancelled = false;
-    fetchPoolFingerprintMap()
-      .then((map) => {
-        if (!cancelled) setPoolFingerprints(map);
-      })
-      .catch(() => {
-        // Havuz okunamazsa kopya kontrolü olmadan devam et
-        if (!cancelled) setPoolFingerprints(new Map());
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [isLiveDb]);
-
-  // Yapıştırılan JSON'u canlı olarak ayrıştır ve kurallara göre doğrula
-  const parseResult = useMemo(() => {
-    if (!rawJson.trim()) {
-      return {
-        questions: [] as AgentQuestionInput[],
-        validation: [] as ReturnType<typeof validateAgentQuestions>,
-        error: null as string | null,
-      };
-    }
-
+  // Yapıştırılan JSON'u canlı olarak ayrıştır
+  const parsedJson = useMemo(() => {
+    if (!rawJson.trim()) return { list: null as unknown[] | null, error: null as string | null };
     try {
       const parsed = JSON.parse(cleanJsonText(rawJson));
       const list: unknown[] = Array.isArray(parsed) ? parsed : [parsed];
-
-      if (list.length === 0) {
-        return { questions: [], validation: [], error: 'JSON dizisi boş görünüyor.' };
-      }
-
-      const validation = validateAgentQuestions(list, poolFingerprints ?? new Map());
-      return {
-        questions: validation.map((v) => v.question),
-        validation,
-        error: null,
-      };
+      if (list.length === 0) return { list: null, error: 'JSON dizisi boş görünüyor.' };
+      return { list, error: null };
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Geçersiz JSON formatı.';
-      return { questions: [], validation: [], error: `JSON ayrıştırma hatası: ${msg}` };
+      return { list: null, error: `JSON ayrıştırma hatası: ${msg}` };
     }
-  }, [rawJson, poolFingerprints]);
+  }, [rawJson]);
+
+  // Kopya kontrolü: yalnızca JSON'daki ünitelerin (ders + sınıf + ünite) havuz
+  // soruları okunur. Okunamazsa kontrol olmadan devam edilir.
+  const { index: poolIndex, error: poolCheckError } = useUnitPoolIndex(
+    parsedJson.list,
+    isLiveDb
+  );
+
+  // Kurallara ve ünitedeki havuz sorularına göre doğrula
+  const parseResult = useMemo(() => {
+    const validation = parsedJson.list
+      ? validateAgentQuestions(parsedJson.list, poolIndex ?? new Map())
+      : [];
+    return {
+      questions: validation.map((v) => v.question) as AgentQuestionInput[],
+      validation,
+      error: parsedJson.error,
+    };
+  }, [parsedJson, poolIndex]);
 
   const invalidCount = parseResult.validation.filter((v) => !v.isValid).length;
   const canSave =
     isLiveDb &&
     !saving &&
-    poolFingerprints !== null &&
+    poolIndex !== null &&
     parseResult.questions.length > 0 &&
     invalidCount === 0 &&
     title.trim().length > 0;
@@ -251,7 +232,8 @@ export const ExamImportView: React.FC<ExamImportViewProps> = ({
               <ImportValidationReport
                 results={parseResult.validation}
                 mode="exam"
-                checkingPool={isLiveDb && poolFingerprints === null}
+                checkingPool={poolIndex === null}
+                poolError={poolCheckError}
               />
               {invalidCount > 0 && (
                 <p className="mt-2 text-xs font-semibold text-rose-700">

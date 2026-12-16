@@ -68,6 +68,104 @@ export function questionFingerprint(
   return `${normalizeForCompare(questionText)}||${opts.join('|')}`;
 }
 
+// ---------------------------------------------------------------------------
+// Ünite bazlı havuz kontrolü
+// Yeni soru yalnızca kendi dersi + sınıfı + ünitesindeki havuz sorularıyla
+// karşılaştırılır; havuzun tamamı hiçbir zaman indirilmez.
+// ---------------------------------------------------------------------------
+
+/** Kopya kontrolü için havuzdan okunan satır */
+export interface PoolCheckRow {
+  id: string;
+  subject: string | null;
+  grade: number | null;
+  unit: string | null;
+  question_text: string | null;
+  options: Partial<Record<string, unknown>> | null;
+  archived_at?: string | null;
+}
+
+/** Bir sorunun ait olduğu ünite: ders + sınıf + ünite */
+export interface PoolUnitRef {
+  subject: string;
+  grade: number;
+  unit: string;
+}
+
+export function poolUnitKey(ref: PoolUnitRef): string {
+  return `${ref.subject}|${ref.grade}|${ref.unit}`;
+}
+
+/** JSON sorusunun ünitesi; ders, sınıf ya da ünite eksikse null */
+export function unitRefOfQuestion(q: AgentQuestionInput): PoolUnitRef | null {
+  const subject = q.ders?.toString().trim() ?? '';
+  const unit = q.unite?.toString().trim() ?? '';
+  const grade =
+    typeof q.sinif === 'number' ? q.sinif : inferGradeFromOutcomeCode(q.kazanimKodu);
+  if (!subject || !unit || grade === null) return null;
+  return { subject, grade, unit };
+}
+
+/** Benzer soru uyarısı için kelime benzerliği eşiği (Jaccard, kök + şıklar) */
+export const SIMILARITY_THRESHOLD = 0.5;
+
+function wordSet(
+  questionText: unknown,
+  options: Partial<Record<string, unknown>> | null | undefined
+): Set<string> {
+  const text = [questionText, ...REQUIRED_OPTIONS.map((k) => options?.[k])]
+    .map(normalizeForCompare)
+    .join(' ');
+  return new Set(
+    text
+      .replace(/[^\p{L}\p{N}]+/gu, ' ')
+      .split(' ')
+      .filter((w) => w.length >= 3)
+  );
+}
+
+function jaccard(a: Set<string>, b: Set<string>): number {
+  if (a.size === 0 || b.size === 0) return 0;
+  let common = 0;
+  for (const w of a) if (b.has(w)) common++;
+  return common / (a.size + b.size - common);
+}
+
+interface UnitPool {
+  /** parmak izi -> havuz soru kimliği (arşivdekiler dahil) */
+  exact: Map<string, string>;
+  /** benzerlik için yalnızca arşivde olmayan sorular */
+  active: { id: string; words: Set<string> }[];
+}
+
+/** Ünite anahtarı -> o ünitenin havuz soruları. Yüklenmeyen ünite = kontrol yok. */
+export type PoolIndex = Map<string, UnitPool>;
+
+export function buildPoolIndex(
+  units: PoolUnitRef[],
+  rows: PoolCheckRow[]
+): PoolIndex {
+  const index: PoolIndex = new Map();
+  for (const ref of units) index.set(poolUnitKey(ref), { exact: new Map(), active: [] });
+  for (const row of rows) {
+    if (row.grade === null) continue;
+    const pool = index.get(
+      poolUnitKey({
+        subject: row.subject?.trim() ?? '',
+        grade: row.grade,
+        unit: row.unit?.trim() ?? '',
+      })
+    );
+    if (!pool) continue;
+    const fp = questionFingerprint(row.question_text, row.options);
+    if (!pool.exact.has(fp)) pool.exact.set(fp, row.id);
+    if (!row.archived_at) {
+      pool.active.push({ id: row.id, words: wordSet(row.question_text, row.options) });
+    }
+  }
+  return index;
+}
+
 /**
  * Görsel şıklardaki SVG'ler küçük kutularda gösterildiği için en-boy oranı
  * kuralı uygulanmaz (Ay evresi gibi kare çizimler olabilir).
@@ -140,7 +238,7 @@ function checkSvg(svg: string, issues: QuestionIssue[], { option = false } = {})
 
 export function validateAgentQuestions(
   rawList: unknown[],
-  existingPool: Map<string, string> = new Map()
+  poolIndex: PoolIndex = new Map()
 ): ValidatedQuestion[] {
   const seenInBatch = new Map<string, number>();
 
@@ -245,9 +343,33 @@ export function validateAgentQuestions(
       issues.push({ level: 'warning', message: 'Sınıf belirlenemedi ("sinif" yok, kazanım kodundan da çıkmadı).' });
     }
 
-    // Kopya kontrolü
+    // Kopya kontrolü: yalnızca sorunun kendi ünitesindeki havuz soruları
     const fp = questionFingerprint(q.soruMetni, options);
-    const existingPoolId = existingPool.get(fp) ?? null;
+    const unitRef = unitRefOfQuestion(q);
+    const unitPool = unitRef ? poolIndex.get(poolUnitKey(unitRef)) : undefined;
+    const existingPoolId = unitPool?.exact.get(fp) ?? null;
+    if (!unitRef && q.ders?.toString().trim()) {
+      issues.push({
+        level: 'warning',
+        message: '"unite" ya da sınıf yok; havuzda kopya kontrolü yapılamadı.',
+      });
+    }
+    if (unitPool && !existingPoolId) {
+      const words = wordSet(q.soruMetni, options);
+      const similar = unitPool.active
+        .map((p) => ({ id: p.id, score: jaccard(words, p.words) }))
+        .filter((s) => s.score >= SIMILARITY_THRESHOLD)
+        .sort((a, b) => b.score - a.score);
+      if (similar.length > 0) {
+        const [best] = similar;
+        issues.push({
+          level: 'warning',
+          message:
+            `Ünitede benzer soru var: ${best.id} (%${Math.round(best.score * 100)} benzer)` +
+            (similar.length > 1 ? ` ve ${similar.length - 1} benzer soru daha.` : '.'),
+        });
+      }
+    }
     const firstIndex = seenInBatch.get(fp);
     if (firstIndex !== undefined) {
       issues.push({
