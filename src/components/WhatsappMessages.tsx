@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { supabase } from '../lib/supabase';
+import { tumSayfalar } from '../lib/tumSayfalar';
 
 interface MesajRow {
   id: number;
@@ -109,18 +110,24 @@ export const WhatsappMessages: React.FC = () => {
     }
     setYukleniyor(true);
     setHata('');
-    supabase
-      .from('whatsapp_mesajlar')
-      .select('*')
-      .limit(10000)
-      .then(({ data, error }) => {
+    const client = supabase;
+    // .limit(10000) sunucuda 1000'e kesiliyordu; mesajlar sayfa sayfa okunur.
+    tumSayfalar((from, to) =>
+      client
+        .from('whatsapp_mesajlar')
+        .select('*')
+        .order('id', { ascending: true })
+        .range(from, to)
+    ).then(
+      (data) => {
         setYukleniyor(false);
-        if (error) {
-          setHata(`Veri alınamadı: ${error.message}`);
-          return;
-        }
-        setRows((data as MesajRow[]) || []);
-      });
+        setRows(data as MesajRow[]);
+      },
+      (error: { message?: string }) => {
+        setYukleniyor(false);
+        setHata(`Veri alınamadı: ${error?.message ?? String(error)}`);
+      }
+    );
   }, []);
 
   useEffect(() => {

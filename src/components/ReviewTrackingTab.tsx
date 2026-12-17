@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { supabase } from '../lib/supabase';
+import { parcala, tumSayfalar } from '../lib/tumSayfalar';
 import { KokluMetin } from './KokluMetin';
 
 interface RawReviewRow {
@@ -102,39 +103,41 @@ export const ReviewTrackingTab: React.FC<ReviewTrackingTabProps> = ({
       return;
     }
 
+    const client = supabase;
     // Soru bilgisi incelemeyle birlikte (ilişki üzerinden) gelir: havuzun
-    // tamamını çekmek 1000 satır sınırında eksik kalıyordu.
-    const [reviewsRes, profilesRes] = await Promise.all([
-      supabase
-        .from('question_reviews')
-        .select(
-          'id, question_id, reviewer_id, decision, note, created_at, updated_at, duration_seconds, question:question_pool(id, subject, question_text)'
-        )
-        .order('created_at', { ascending: false })
-        .limit(500),
-      supabase.from('profiles').select('id, full_name, subject'),
-    ]);
-
-    if (reviewsRes.error) {
-      setError(reviewsRes.error.message);
-      setLoading(false);
-      return;
-    }
-    if (profilesRes.error) {
-      setError(profilesRes.error.message);
-      setLoading(false);
-      return;
-    }
+    // tamamını çekmek 1000 satır sınırında eksik kalıyordu. İncelemeler de
+    // 1000'i aştığı için sayfa sayfa okunur; profillerden yalnızca
+    // inceleme yapan öğretmenler istenir.
+    let reviewRows: (RawReviewRow & { question?: QuestionLite | null })[];
     const profileMap = new Map<string, ProfileLite>();
-    ((profilesRes.data as ProfileLite[]) || []).forEach((p) => {
-      profileMap.set(p.id, p);
-    });
+    try {
+      reviewRows = (await tumSayfalar((from, to) =>
+        client
+          .from('question_reviews')
+          .select(
+            'id, question_id, reviewer_id, decision, note, created_at, updated_at, duration_seconds, question:question_pool(id, subject, question_text)'
+          )
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: true })
+          .range(from, to)
+      )) as unknown as (RawReviewRow & { question?: QuestionLite | null })[];
 
-    const merged: ReviewRow[] = (
-      (reviewsRes.data as unknown as (RawReviewRow & {
-        question?: QuestionLite | null;
-      })[]) || []
-    ).map((r) => ({
+      const reviewerIds = Array.from(new Set(reviewRows.map((r) => r.reviewer_id)));
+      for (const ids of parcala(reviewerIds)) {
+        const { data, error: profileErr } = await client
+          .from('profiles')
+          .select('id, full_name, subject')
+          .in('id', ids);
+        if (profileErr) throw profileErr;
+        ((data as ProfileLite[]) || []).forEach((p) => profileMap.set(p.id, p));
+      }
+    } catch (err) {
+      setError((err as { message?: string })?.message ?? String(err));
+      setLoading(false);
+      return;
+    }
+
+    const merged: ReviewRow[] = reviewRows.map((r) => ({
       ...r,
       reviewer: profileMap.get(r.reviewer_id) ?? null,
       question: r.question ?? null,

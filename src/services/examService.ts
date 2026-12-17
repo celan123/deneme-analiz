@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabase';
+import { tumSayfalar } from '../lib/tumSayfalar';
 import type {
   AgentQuestionInput,
   Exam,
@@ -24,45 +25,57 @@ export async function fetchAllExams(): Promise<Exam[]> {
     throw new Error('Supabase ortam değişkenleri (.env.local) tanımlı değil.');
   }
 
-  const [examsRes, statsRes, classLinksRes] = await Promise.all([
-    supabase
-      .from('exams')
-      .select(
-        'id, starts_at, ends_at,title, exam_date, wrong_penalty_ratio, exam_scope, allow_guests, status, show_solutions_after_finish, duration_minutes, classroom_id, owner_id, grade, exam_code'
-      )
-      .order('created_at', { ascending: false }),
-    supabase
-      .from('exam_stats')
-      .select('exam_id, participant_count, official_count, guest_count'),
-    supabase.from('exam_classrooms').select('exam_id, classroom_id'),
+  const client = supabase;
+  // Üç liste de zamanla 1000 satırı aşar; sayfa sayfa okunur.
+  // İstatistik ve sınıf bağlantıları okunamazsa liste yine gösterilir.
+  const [examRows, statRows, classLinkRows] = await Promise.all([
+    tumSayfalar((from, to) =>
+      client
+        .from('exams')
+        .select(
+          'id, starts_at, ends_at,title, exam_date, wrong_penalty_ratio, exam_scope, allow_guests, status, show_solutions_after_finish, duration_minutes, classroom_id, owner_id, grade, exam_code'
+        )
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: true })
+        .range(from, to)
+    ),
+    tumSayfalar((from, to) =>
+      client
+        .from('exam_stats')
+        .select('exam_id, participant_count, official_count, guest_count')
+        .order('exam_id', { ascending: true })
+        .range(from, to)
+    ).catch(() => []),
+    tumSayfalar((from, to) =>
+      client
+        .from('exam_classrooms')
+        .select('exam_id, classroom_id')
+        .order('exam_id', { ascending: true })
+        .order('classroom_id', { ascending: true })
+        .range(from, to)
+    ).catch(() => []),
   ]);
-
-  if (examsRes.error) throw examsRes.error;
 
   const statsMap = new Map<
     string,
     { participant_count: number; official_count: number; guest_count: number }
   >();
-  if (!statsRes.error && statsRes.data) {
-    for (const row of statsRes.data) {
-      statsMap.set(row.exam_id, {
-        participant_count: Number(row.participant_count ?? 0),
-        official_count: Number(row.official_count ?? 0),
-        guest_count: Number(row.guest_count ?? 0),
-      });
-    }
+  for (const row of statRows) {
+    statsMap.set(row.exam_id, {
+      participant_count: Number(row.participant_count ?? 0),
+      official_count: Number(row.official_count ?? 0),
+      guest_count: Number(row.guest_count ?? 0),
+    });
   }
 
   const classesByExam = new Map<string, string[]>();
-  if (!classLinksRes.error && classLinksRes.data) {
-    for (const row of classLinksRes.data) {
-      const list = classesByExam.get(row.exam_id) ?? [];
-      list.push(row.classroom_id);
-      classesByExam.set(row.exam_id, list);
-    }
+  for (const row of classLinkRows) {
+    const list = classesByExam.get(row.exam_id) ?? [];
+    list.push(row.classroom_id);
+    classesByExam.set(row.exam_id, list);
   }
 
-  return ((examsRes.data ?? []) as Exam[]).map((ex) => {
+  return (examRows as Exam[]).map((ex) => {
     const st = statsMap.get(ex.id);
     const linked = classesByExam.get(ex.id) ?? [];
     const mergedClassIds =

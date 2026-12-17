@@ -1,5 +1,6 @@
 import { serverNow } from '../lib/serverClock';
 import { supabase } from '../lib/supabase';
+import { tumSayfalar } from '../lib/tumSayfalar';
 
 export interface WaitingStudentEntry {
   exam_id: string;
@@ -58,14 +59,18 @@ export async function fetchWaitingStudents(
 ): Promise<WaitingStudentEntry[]> {
   if (!supabase) return [];
 
-  const { data, error } = await supabase
-    .from('exam_waiting_room')
-    .select('exam_id, user_id, full_name, classroom, joined_at')
-    .eq('exam_id', examId)
-    .order('joined_at', { ascending: true });
-
-  if (error) throw error;
-  return (data ?? []) as WaitingStudentEntry[];
+  const client = supabase;
+  // Türkiye geneli sınavda bekleme odası 1000 öğrenciyi aşabilir
+  const rows = await tumSayfalar((from, to) =>
+    client
+      .from('exam_waiting_room')
+      .select('exam_id, user_id, full_name, classroom, joined_at')
+      .eq('exam_id', examId)
+      .order('joined_at', { ascending: true })
+      .order('user_id', { ascending: true })
+      .range(from, to)
+  );
+  return rows as WaitingStudentEntry[];
 }
 
 /**

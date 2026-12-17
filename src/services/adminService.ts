@@ -5,6 +5,7 @@ import {
   type PoolUnitRef,
 } from '../utils/questionValidator';
 import { supabase } from '../lib/supabase';
+import { tumSayfalar } from '../lib/tumSayfalar';
 import type { UserProfile, UserRole } from '../types/auth';
 import type {
   AgentQuestionInput,
@@ -413,13 +414,17 @@ export async function deleteExam(examId: string): Promise<void> {
 export async function fetchAllProfiles(): Promise<UserProfile[]> {
   if (!supabase) throw new Error('Supabase bağlantısı hazır değil.');
 
-  const { data, error } = await supabase
-    .from('profiles')
-    .select('id, full_name, role, school_name, grade, classroom')
-    .order('created_at', { ascending: false });
-
-  if (error) throw error;
-  return (data ?? []) as UserProfile[];
+  const client = supabase;
+  // Öğrencilerle birlikte kullanıcı sayısı 1000'i aşar; sayfa sayfa okunur.
+  const rows = await tumSayfalar((from, to) =>
+    client
+      .from('profiles')
+      .select('id, full_name, role, school_name, grade, classroom')
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: true })
+      .range(from, to)
+  );
+  return rows as UserProfile[];
 }
 
 export async function updateUserRole(

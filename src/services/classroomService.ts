@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabase';
+import { parcala, tumSayfalar } from '../lib/tumSayfalar';
 import type {
   ClassroomTeacher,
   ClassroomMember,
@@ -69,30 +70,42 @@ export function generateInviteCode(
 export async function fetchTeacherClassrooms(): Promise<ClassroomWithDetails[]> {
   if (!supabase) throw new Error('Supabase bağlantısı hazır değil.');
 
-  const query = supabase
-    .from('classrooms')
-    .select(
-      'id, teacher_id, name, grade, invite_code, created_at, school_id, school:schools(ad), teacher:profiles!classrooms_teacher_id_fkey(full_name)'
-    )
-    .order('created_at', { ascending: false });
-
-  const { data: classRows, error: classErr } = await query;
-  if (classErr) throw classErr;
-  if (!classRows || classRows.length === 0) return [];
+  const client = supabase;
+  // Yönetici bütün sınıfları görür; sınıf ve üye listeleri 1000 satırı aşabilir.
+  const classRows = await tumSayfalar((from, to) =>
+    client
+      .from('classrooms')
+      .select(
+        'id, teacher_id, name, grade, invite_code, created_at, school_id, school:schools(ad), teacher:profiles!classrooms_teacher_id_fkey(full_name)'
+      )
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: true })
+      .range(from, to)
+  );
+  if (classRows.length === 0) return [];
 
   const classIds = classRows.map((c) => c.id);
-  const { data: memberRows, error: memberErr } = await supabase
-    .from('classroom_members')
-    .select(
-      'classroom_id, student_id, joined_at, profile:profiles!classroom_members_student_id_fkey(full_name, school_name, classroom)'
+  const memberRows = (
+    await Promise.all(
+      parcala(classIds).map((ids) =>
+        tumSayfalar((from, to) =>
+          client
+            .from('classroom_members')
+            .select(
+              'classroom_id, student_id, joined_at, profile:profiles!classroom_members_student_id_fkey(full_name, school_name, classroom)'
+            )
+            .in('classroom_id', ids)
+            .order('joined_at', { ascending: false })
+            .order('classroom_id', { ascending: true })
+            .order('student_id', { ascending: true })
+            .range(from, to)
+        )
+      )
     )
-    .in('classroom_id', classIds)
-    .order('joined_at', { ascending: false });
-
-  if (memberErr) throw memberErr;
+  ).flat();
 
   const membersByClass = new Map<string, ClassroomMember[]>();
-  for (const row of memberRows ?? []) {
+  for (const row of memberRows) {
     const rawProfile = Array.isArray(row.profile)
       ? row.profile[0]
       : row.profile;
@@ -394,16 +407,21 @@ export async function fetchExamAttendanceMap(
 ): Promise<Record<string, ExamAttendanceEntry>> {
   if (!supabase) throw new Error('Supabase bağlantısı hazır değil.');
 
-  const { data, error } = await supabase
-    .from('exam_participations')
-    .select('user_id, participation_type, created_at')
-    .eq('exam_id', examId)
-    .not('user_id', 'is', null);
-
-  if (error) throw error;
+  const client = supabase;
+  // Türkiye geneli bir sınava 1000'den fazla öğrenci katılabilir
+  const data = await tumSayfalar((from, to) =>
+    client
+      .from('exam_participations')
+      .select('user_id, participation_type, created_at')
+      .eq('exam_id', examId)
+      .not('user_id', 'is', null)
+      .order('created_at', { ascending: true })
+      .order('student_id', { ascending: true })
+      .range(from, to)
+  );
 
   const map: Record<string, ExamAttendanceEntry> = {};
-  for (const row of data ?? []) {
+  for (const row of data) {
     if (!row.user_id) continue;
     map[row.user_id] = {
       user_id: row.user_id,
