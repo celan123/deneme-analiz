@@ -1617,18 +1617,11 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
                   type="button"
                   disabled={finishLocked}
                   onClick={requestFinishExam}
-                  title={
-                    finishLocked
-                      ? 'Sınav süresinin %30\'u dolmadan sınav bitirilemez.'
-                      : undefined
-                  }
                   className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-extrabold shadow-md shadow-emerald-600/20 cursor-pointer"
                 >
-                  {finishLocked
-                    ? `Bitirmek için ${formatCountdown(finishLockLeftMs)}`
-                    : isPreviewMode
-                      ? 'Önizlemeyi Bitir & Karneyi Gör'
-                      : 'Sınavı Bitir & Karnemi Gör'}
+                  {isPreviewMode
+                    ? 'Önizlemeyi Bitir & Karneyi Gör'
+                    : 'Sınavı Bitir & Karnemi Gör'}
                 </button>
               )}
             </div>
@@ -1756,14 +1749,6 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
             >
               {isPreviewMode ? 'Önizlemeyi Bitir' : 'Sınavı Erken Bitir'}
             </button>
-            {finishLocked && (
-              <p className="text-[11px] text-slate-500 text-center leading-snug">
-                Sınav süresinin %30'u dolmadan sınav bitirilemez. Kalan:{' '}
-                <span className="font-mono font-bold text-slate-700">
-                  {formatCountdown(finishLockLeftMs)}
-                </span>
-              </p>
-            )}
           </div>
         </aside>
       </div>
