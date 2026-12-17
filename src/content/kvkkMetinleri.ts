@@ -12,9 +12,9 @@ import type { UserRole } from '../types/auth';
 
 /** `adres` boşsa metinde yazılmaz. */
 export const VERI_SORUMLUSU = {
-  ad: 'armalig.com (işleten: Muhammed CELAN)',
+  ad: 'armalig.com',
   adres: '',
-  eposta: 'muhammed.celan@gmail.com',
+  eposta: 'armalig.iletisim@gmail.com',
 };
 
 const ILETISIM = [
@@ -41,7 +41,11 @@ export interface KvkkBelge {
   bolumler: { baslik: string; satirlar: string[] }[];
 }
 
-const SURUM = '2026-12-14';
+/**
+ * 2026-12-17: iletişim e-postası ve veri sorumlusu adı değişti; sınıf
+ * öğretmeninin öğrenci adını, e-postasını düzeltip şifre verebilmesi eklendi.
+ */
+const SURUM = '2026-12-17';
 
 const BASVURU = `Haklarını kullanmak için ${VERI_SORUMLUSU.eposta} adresine yazabilirsin. Başvurun en geç 30 gün içinde yanıtlanır.`;
 
@@ -85,6 +89,7 @@ const ogrenciAydinlatma: KvkkBelge = {
       baslik: 'Bilgilerini kimler görür?',
       satirlar: [
         'Uygulamadaki öğretmenler ve platform yöneticisi, sınav sonuçlarını ve sınıf bilgilerini eğitim amacıyla görür.',
+        'Katıldığın sınıfın öğretmeni adını soyadını ve e-postanı görür. Yanlış yazılmışsa düzeltebilir; şifreni unutursan sana yeni şifre verebilir.',
         'Sınav bitince, aynı sınava katılan öğrenciler sıralamada adını kısaltılmış olarak (örneğin “Ali Y.”), sınıfını ve sonucunu görebilir; cevapların da bu listeyle birlikte cihazlarına iletilir.',
         'Veriler İrlanda’da, Supabase sunucularında saklanır; site Vercel (ABD) üzerinden yayınlanır. Bu iki şirkete yalnızca hizmetin çalışması için aktarılır.',
         'Bilgilerini satmayız, reklam için kullanmayız.',
@@ -118,6 +123,7 @@ const veliRizaVeri: KvkkBelge = {
       satirlar: [
         'Velisi olduğunuz öğrencinin adı soyadı, e-postası, sınıf düzeyi, okulu, katıldığı sınıflar, sınav cevapları, soru başına süresi, cevap değiştirme sayısı, neti ve sıralamasının işlenmesine.',
         'Amaç: öğrencinin çevrim içi sınavlara katılması, sonucunun hesaplanması ve öğretmenlerinin öğrenme eksiklerini görmesi.',
+        'Öğrencinin katıldığı sınıfın öğretmeni, öğrencinin adını soyadını ve e-postasını görür; yanlış yazılmışsa düzeltebilir ve öğrenci şifresini unutursa yeni şifre verebilir.',
         'Sınav bitince aynı sınava katılan öğrenciler, öğrencinin kısaltılmış adını (örneğin “Ali Y.”), sınıfını, sonucunu ve cevaplarını görebilir.',
       ],
     },
