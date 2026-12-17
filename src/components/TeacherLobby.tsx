@@ -35,6 +35,11 @@ import {
 import { ExamAttendanceDrawer } from './ExamAttendanceDrawer';
 import { ExamWizard } from './ExamWizard';
 import { KurumFormu } from './KurumFormu';
+import {
+  KurumYonetimi,
+  KurumYoneticisiDavetleri,
+  KurumYoneticisiKoduGir,
+} from './KurumYonetimi';
 import { SmartboardCodeModal } from './SmartboardCodeModal';
 
 interface TeacherLobbyProps {
@@ -148,6 +153,8 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
   const [myKurumlar, setMyKurumlar] = useState<School[]>([]);
   const [newSchoolId, setNewSchoolId] = useState<string>('');
   const [showKurumFormu, setShowKurumFormu] = useState<boolean>(false);
+  // Kurum yöneticisi kodu kullanılınca kurumlar ve yönetim bölümü yenilenir
+  const [kurumSurumu, setKurumSurumu] = useState<number>(0);
 
   useEffect(() => {
     let iptal = false;
@@ -169,7 +176,7 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
     return () => {
       iptal = true;
     };
-  }, [teacherId]);
+  }, [teacherId, kurumSurumu]);
 
   // "+ Yeni Sınav Hazırla" çekmecesi
   const [showCreator, setShowCreator] = useState<boolean>(false);
@@ -999,6 +1006,15 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
             </div>
           )}
 
+          <KurumYonetimi
+            key={kurumSurumu}
+            teacherId={teacherId}
+            kurumlar={myKurumlar}
+            onDegisti={() => {
+              void loadClassrooms();
+            }}
+          />
+
           {schoolRooms.length > 0 && (
             <details className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
               <summary className="text-sm font-extrabold text-slate-900 cursor-pointer select-none">
@@ -1093,7 +1109,15 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
                         </p>
                       </div>
 
-                      {room.teachers.filter((t) => t.durum === 'ONAYLI').length > 1 &&
+                      {!isAdmin &&
+                      !room.teachers.some(
+                        (t) => t.teacher_id === teacherId && t.durum === 'ONAYLI'
+                      ) ? (
+                        // Kurum yöneticisi: sınıfın öğretmeni değil, silemez
+                        <span className="px-2 py-1 rounded-lg bg-violet-50 text-violet-700 border border-violet-200 text-[10px] font-bold shrink-0">
+                          Kurum yöneticisi
+                        </span>
+                      ) : room.teachers.filter((t) => t.durum === 'ONAYLI').length > 1 &&
                       room.teachers.some((t) => t.teacher_id === teacherId) ? (
                         <button
                           type="button"
@@ -1114,7 +1138,8 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
                       )}
                     </div>
 
-                    {room.teachers.filter((t) => t.durum === 'ONAYLI').length > 1 && (
+                    {(room.teachers.filter((t) => t.durum === 'ONAYLI').length > 1 ||
+                      !room.teachers.some((t) => t.teacher_id === teacherId)) && (
                       <div className="flex flex-wrap gap-1.5">
                         {room.teachers
                           .filter((t) => t.durum === 'ONAYLI')
@@ -1384,6 +1409,22 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
                   </div>
                 )}
               </div>
+
+              {isAdmin ? (
+                <KurumYoneticisiDavetleri
+                  onKopyala={(anahtar, metin) => {
+                    void handleCopy(anahtar, metin);
+                  }}
+                  kopyalanan={copiedKey}
+                />
+              ) : (
+                <KurumYoneticisiKoduGir
+                  onTamam={() => {
+                    setKurumSurumu((s) => s + 1);
+                    void loadClassrooms();
+                  }}
+                />
+              )}
             </div>
           </div>
         </div>
