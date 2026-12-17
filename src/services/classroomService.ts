@@ -235,6 +235,47 @@ export async function removeStudentFromClassroom(
   if (error) throw error;
 }
 
+/** Sınıf öğrenci listesindeki satır (e-posta yalnızca sınıfın öğretmenine) */
+export interface SinifOgrencisi {
+  student_id: string;
+  full_name: string;
+  email: string;
+  joined_at: string;
+}
+
+/** Sınıfın onaylı öğretmeni ya da yönetici, öğrencilerin adını ve e-postasını görür. */
+export async function fetchClassroomStudents(
+  classroomId: string
+): Promise<SinifOgrencisi[]> {
+  if (!supabase) throw new Error('Supabase bağlantısı hazır değil.');
+  const { data, error } = await supabase.rpc('sinif_ogrenci_bilgileri', {
+    p_classroom_id: classroomId,
+  });
+  if (error) throw error;
+  return (data ?? []) as SinifOgrencisi[];
+}
+
+/**
+ * Öğretmen sınıfındaki öğrencinin adını, e-postasını düzeltir; şifre
+ * verilirse öğrencinin şifresi o olur. Boş şifre şifreyi değiştirmez.
+ */
+export async function updateStudentByTeacher(params: {
+  studentId: string;
+  fullName: string;
+  email: string;
+  password?: string;
+}): Promise<{ full_name: string; email: string; sifre_degisti: boolean }> {
+  if (!supabase) throw new Error('Supabase bağlantısı hazır değil.');
+  const { data, error } = await supabase.rpc('ogretmen_ogrenci_guncelle', {
+    p_student_id: params.studentId,
+    p_full_name: params.fullName,
+    p_email: params.email,
+    p_password: params.password ?? null,
+  });
+  if (error) throw error;
+  return data as { full_name: string; email: string; sifre_degisti: boolean };
+}
+
 /**
  * Bir sınavı belirtilen sınıfa atar (classroomId = null verilirse Türkiye Geneli'ne çevirir).
  */

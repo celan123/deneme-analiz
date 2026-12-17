@@ -40,6 +40,7 @@ import {
   KurumYoneticisiDavetleri,
   KurumYoneticisiKoduGir,
 } from './KurumYonetimi';
+import { SinifOgrenciListesi } from './SinifOgrenciListesi';
 import { SmartboardCodeModal } from './SmartboardCodeModal';
 
 interface TeacherLobbyProps {
@@ -146,6 +147,10 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
     useState<boolean>(false);
 
   // Sınıflarım sekmesi: Yeni sınıf oluşturma
+  // Öğrenci listesi penceresi açık olan sınıf
+  const [ogrenciListesiSinif, setOgrenciListesiSinif] =
+    useState<ClassroomWithDetails | null>(null);
+
   const [newClassName, setNewClassName] = useState<string>('');
   const [newGrade, setNewGrade] = useState<string>('5');
   const [creatingRoom, setCreatingRoom] = useState<boolean>(false);
@@ -1102,7 +1107,22 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
                         </div>
                         <p className="text-[11px] text-slate-500 mt-0.5">
                           {room.teacher_name} •{' '}
-                          <strong>{room.members.length} öğrenci</strong>
+                          {isAdmin ||
+                          room.teachers.some(
+                            (t) =>
+                              t.teacher_id === teacherId && t.durum === 'ONAYLI'
+                          ) ? (
+                            <button
+                              type="button"
+                              onClick={() => setOgrenciListesiSinif(room)}
+                              title="Öğrenci listesini aç"
+                              className="px-1.5 py-0.5 rounded-md bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-700 font-bold cursor-pointer"
+                            >
+                              {room.members.length} öğrenci
+                            </button>
+                          ) : (
+                            <strong>{room.members.length} öğrenci</strong>
+                          )}
                         </p>
                         <p className="text-[11px] font-semibold text-indigo-700 mt-0.5">
                           {room.school_name ?? 'Kurum seçilmemiş'}
@@ -1626,6 +1646,31 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
           canStart={canManageExam(attendanceExam)}
           onClose={() => setAttendanceExam(null)}
           onExamStartedEarly={() => onExamsChanged()}
+        />
+      )}
+
+      {/* SINIF ÖĞRENCİ LİSTESİ (ad, e-posta, şifre düzeltme) */}
+      {ogrenciListesiSinif && (
+        <SinifOgrenciListesi
+          classroomId={ogrenciListesiSinif.id}
+          classroomName={ogrenciListesiSinif.name}
+          onClose={() => setOgrenciListesiSinif(null)}
+          onStudentRenamed={(studentId, fullName) =>
+            setClassrooms((prev) =>
+              prev.map((c) =>
+                c.id === ogrenciListesiSinif.id
+                  ? {
+                      ...c,
+                      members: c.members.map((mb) =>
+                        mb.student_id === studentId
+                          ? { ...mb, full_name: fullName }
+                          : mb
+                      ),
+                    }
+                  : c
+              )
+            )
+          }
         />
       )}
 
