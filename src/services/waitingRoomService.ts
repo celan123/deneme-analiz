@@ -27,7 +27,7 @@ export async function joinWaitingRoom(params: {
       user_id: params.userId,
       full_name: params.fullName,
       classroom: params.classroom ?? null,
-      joined_at: new Date().toISOString(),
+      joined_at: new Date(serverNow()).toISOString(),
     },
     { onConflict: 'exam_id,user_id' }
   );

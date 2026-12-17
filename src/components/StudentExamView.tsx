@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { serverNow } from '../lib/serverClock';
+import { serverNow, syncServerClock } from '../lib/serverClock';
 import { supabase } from '../lib/supabase';
 import {
   fetchExamScheduleTimestamps,
@@ -183,6 +183,22 @@ function loadExamDraft(key: string): ExamDraftSnapshot | null {
   }
 }
 
+/**
+ * Taslağın bitiş saati sınavın şimdiki başlangıcından önceyse taslak bu
+ * oturuma ait değildir (sınav saati sonradan değişmiş ya da öğrenci sınavı
+ * saatinden önce açmış). Böyle bir taslak sınav açılır açılmaz süresi geçmiş
+ * sayılıp boş teslim edilmesine yol açar; atılır.
+ */
+function isDraftFromEarlierWindow(
+  draft: ExamDraftSnapshot,
+  startsAt: string | null | undefined
+): boolean {
+  if (draft.deadlineMs === null || !startsAt) return false;
+  const startMs = new Date(startsAt).getTime();
+  if (Number.isNaN(startMs)) return false;
+  return draft.deadlineMs <= startMs;
+}
+
 function saveExamDraft(key: string, snapshot: ExamDraftSnapshot): void {
   try {
     window.localStorage.setItem(key, JSON.stringify(snapshot));
@@ -259,16 +275,24 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
   }, [paletteGroups]);
 
   const allowGuests = exam.allow_guests ?? true;
-  const isLockedMode = Boolean(lockedParticipationType);
+  // Öğrenci için serbest mod yoktur: sınav saati ve katılım türü her zaman
+  // kilitlidir. Serbest seçim yalnızca öğretmenin kendi denemesi içindir.
+  const isLockedMode =
+    Boolean(lockedParticipationType) || (!isStaff && !isPreviewMode);
 
   const draftKey = useMemo(
     () => buildDraftKey(exam.id, profile?.id, isPreviewMode),
     [exam.id, profile?.id, isPreviewMode]
   );
 
-  const [initialDraft] = useState<ExamDraftSnapshot | null>(() =>
-    loadExamDraft(draftKey)
-  );
+  const [initialDraft] = useState<ExamDraftSnapshot | null>(() => {
+    const draft = loadExamDraft(draftKey);
+    if (draft && isDraftFromEarlierWindow(draft, exam.starts_at)) {
+      clearExamDraft(draftKey);
+      return null;
+    }
+    return draft;
+  });
 
   // Teslim edilmiş ama sunucuya ulaştığı doğrulanmamış cevaplar
   const [pending, setPending] = useState<PendingSubmission | null>(() =>
@@ -556,6 +580,11 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
       setParticipationType(effectiveLockedType);
     }
   }, [isPreviewMode, effectiveLockedType]);
+
+  // Sınav ekranı açılınca sunucu saati tazelenir (son ölçüm yeniyse istek atılmaz)
+  useEffect(() => {
+    if (!isPreviewMode) void syncServerClock();
+  }, [isPreviewMode]);
 
   // =========================================================================
   // BEKLEME ODASI: KAYIT + GERİ SAYIM + ÖĞRETMEN "ŞİMDİ BAŞLAT" DİNLEYİCİSİ

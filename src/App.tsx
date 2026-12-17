@@ -19,6 +19,7 @@ import { useKvkkDurumu } from './contexts/useKvkkDurumu';
 import { useKurumDurumu } from './contexts/useKurumDurumu';
 import rawExamData from './data/mockExamData.json';
 import { isSupabaseConfigured } from './lib/supabase';
+import { startServerClockSync } from './lib/serverClock';
 import {  fetchAllExams,  fetchExamDataset,  refreshExamResults,  submitStudentExam,} from './services/examService';
 import { QuestionReviewPanel } from './components/QuestionReviewPanel';
 import { gulGosterilsinMi } from './components/GulKarsilama';
@@ -253,6 +254,13 @@ function App() {
     }
     loadExamsAndDataset();
   }, [userId, loadExamsAndDataset]);
+
+  // Sınav saatleri cihaz saatine değil sunucu saatine göre işlesin
+  useEffect(() => {
+    if (!isSupabaseConfigured) return;
+    return startServerClockSync();
+  }, []);
+
   if (userId && kvkk.eksikRol) {
     return (
       <KvkkGirisEkrani
@@ -504,6 +512,16 @@ function App() {
       ? dataset.answers.filter((a) => a.student_id === savedReportStudentId)
       : [];
 
+  // Öğrenci sınav ekranını yalnızca lobiden, saat kilidiyle açar. Geri tuşu
+  // onu başka bir ekranın geçmiş kaydına düşürürse kilitsiz sınav değil lobi
+  // açılır (17 Aralık'ta öğrenciler bu yoldan sınava saatinden önce girdi).
+  const studentExamAllowed =
+    viewMode === 'STUDENT_EXAM' && !isPreviewMode && Boolean(lockedParticipation);
+  const studentFallsBackToLobby =
+    !isStaff &&
+    !studentExamAllowed &&
+    !(viewMode === 'SAVED_REPORT' && dataset && savedStudent);
+
   return (
     <div className="min-h-screen bg-slate-100/70">
       {/* SADELEŞMİŞ SAAS ÜST GEZİNTİ ÇUBUĞU */}
@@ -697,7 +715,7 @@ function App() {
           </div>
           <ExamAnalyticsDashboard key={dataset.exam.id} dataset={dataset} />
         </div>
-      ) : viewMode === 'STUDENT_LOBBY' && user ? (
+      ) : (viewMode === 'STUDENT_LOBBY' || studentFallsBackToLobby) && user ? (
         <StudentLobby
           studentId={user.id}
           profile={profile}
@@ -734,7 +752,7 @@ function App() {
             />
           )}
         </div>
-      ) : dataset ? (
+      ) : dataset && (isStaff || studentExamAllowed) ? (
         <StudentExamView
           key={`${dataset.exam.id}-${isPreviewMode ? 'preview' : (lockedParticipation ?? 'free')}`}
           exam={dataset.exam}
