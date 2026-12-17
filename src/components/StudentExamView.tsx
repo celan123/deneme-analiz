@@ -100,6 +100,8 @@ interface ExamDraftSnapshot {
   timeSpentMap: Record<string, number>;
   flaggedIds: string[];
   deadlineMs: number | null;
+  /** Öğrencinin sınava başladığı an (en erken bitirme süresi buna göre) */
+  startedAtMs: number | null;
   fullName: string;
   classroom: string;
   schoolName: string;
@@ -108,6 +110,9 @@ interface ExamDraftSnapshot {
 }
 
 const DRAFT_MAX_AGE_MS = 24 * 60 * 60 * 1000; // 24 saat
+
+/** Öğrenci sınavı, sürenin bu oranı dolmadan elle bitiremez. */
+const MIN_FINISH_RATIO = 0.3;
 
 /** Palet başlığına sığması için uzun ders adlarını kısaltır. */
 const KISA_DERS_ADLARI: Record<string, string> = {
@@ -162,6 +167,8 @@ function loadExamDraft(key: string): ExamDraftSnapshot | null {
       flaggedIds: Array.isArray(parsed.flaggedIds) ? parsed.flaggedIds : [],
       deadlineMs:
         typeof parsed.deadlineMs === 'number' ? parsed.deadlineMs : null,
+      startedAtMs:
+        typeof parsed.startedAtMs === 'number' ? parsed.startedAtMs : null,
       fullName: typeof parsed.fullName === 'string' ? parsed.fullName : '',
       classroom:
         typeof parsed.classroom === 'string' ? parsed.classroom : '',
@@ -418,6 +425,10 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
     () => initialDraft?.deadlineMs ?? null
   );
   const [remainingMs, setRemainingMs] = useState<number | null>(null);
+  const [startedAtMs, setStartedAtMs] = useState<number | null>(
+    () => initialDraft?.startedAtMs ?? null
+  );
+  const [confirmFinishOpen, setConfirmFinishOpen] = useState<boolean>(false);
   const [completedRecord, setCompletedRecord] = useState<{
     student: Student;
     answers: StudentAnswer[];
@@ -458,6 +469,7 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
     timeSpentMap,
     flaggedIds: Array.from(flaggedIds),
     deadlineMs,
+    startedAtMs,
     fullName,
     classroom,
     schoolName,
@@ -473,6 +485,7 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
     timeSpentMap,
     flaggedIds: Array.from(flaggedIds),
     deadlineMs,
+    startedAtMs,
     fullName,
     classroom,
     schoolName,
@@ -492,6 +505,7 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
     changeCounts,
     flaggedIds,
     deadlineMs,
+    startedAtMs,
     fullName,
     classroom,
     schoolName,
@@ -784,6 +798,31 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
 
   finishExamRef.current = handleFinishExam;
 
+  // Sınav süresinin %30'u dolmadan öğrenci sınavı elle bitiremez (önizlemede
+  // ve süre dolunca otomatik teslimde kural yok). Sınav penceresi daha erken
+  // kapanıyorsa kilit en geç o ana kadar sürer.
+  const minFinishElapsedMs = Math.round(
+    (exam.duration_minutes ?? 40) * 60 * 1000 * MIN_FINISH_RATIO
+  );
+  const finishLockLeftMs =
+    !isPreviewMode &&
+    startedAtMs !== null &&
+    deadlineMs !== null &&
+    remainingMs !== null
+      ? Math.max(
+          0,
+          Math.min(startedAtMs + minFinishElapsedMs, deadlineMs) -
+            (deadlineMs - remainingMs)
+        )
+      : 0;
+  const finishLocked = finishLockLeftMs > 0;
+
+  // Elle bitirme: önce süre kilidi, sonra onay penceresi
+  const requestFinishExam = () => {
+    if (finishLocked) return;
+    setConfirmFinishOpen(true);
+  };
+
   // Sunucu onaylayana kadar aynı kayıt kimliğiyle artan aralıklarla gönder
   useEffect(() => {
     if (phase !== 'SUBMITTING' || !pending) return;
@@ -893,6 +932,7 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
     }
 
     const tick = () => {
+      setStartedAtMs((s) => s ?? serverNow());
       const left = Math.max(0, effectiveDeadline - serverNow());
       setRemainingMs(left);
       if (left === 0 && !autoSubmittedRef.current) {
@@ -1575,12 +1615,20 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
               ) : (
                 <button
                   type="button"
-                  onClick={() => handleFinishExam()}
-                  className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-extrabold shadow-md shadow-emerald-600/20 cursor-pointer"
+                  disabled={finishLocked}
+                  onClick={requestFinishExam}
+                  title={
+                    finishLocked
+                      ? 'Sınav süresinin %30\'u dolmadan sınav bitirilemez.'
+                      : undefined
+                  }
+                  className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-extrabold shadow-md shadow-emerald-600/20 cursor-pointer"
                 >
-                  {isPreviewMode
-                    ? 'Önizlemeyi Bitir & Karneyi Gör'
-                    : 'Sınavı Bitir & Karnemi Gör'}
+                  {finishLocked
+                    ? `Bitirmek için ${formatCountdown(finishLockLeftMs)}`
+                    : isPreviewMode
+                      ? 'Önizlemeyi Bitir & Karneyi Gör'
+                      : 'Sınavı Bitir & Karnemi Gör'}
                 </button>
               )}
             </div>
@@ -1702,14 +1750,85 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
 
             <button
               type="button"
-              onClick={() => handleFinishExam()}
-              className="w-full py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-bold cursor-pointer transition-colors"
+              disabled={finishLocked}
+              onClick={requestFinishExam}
+              className="w-full py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-bold cursor-pointer transition-colors"
             >
               {isPreviewMode ? 'Önizlemeyi Bitir' : 'Sınavı Erken Bitir'}
             </button>
+            {finishLocked && (
+              <p className="text-[11px] text-slate-500 text-center leading-snug">
+                Sınav süresinin %30'u dolmadan sınav bitirilemez. Kalan:{' '}
+                <span className="font-mono font-bold text-slate-700">
+                  {formatCountdown(finishLockLeftMs)}
+                </span>
+              </p>
+            )}
           </div>
         </aside>
       </div>
+
+      {confirmFinishOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="bitirme-onayi-baslik"
+        >
+          <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl space-y-4">
+            <h2
+              id="bitirme-onayi-baslik"
+              className="text-base font-extrabold text-slate-900"
+            >
+              {isPreviewMode
+                ? 'Önizlemeyi bitirmek istiyor musun?'
+                : 'Sınavı bitirmek istiyor musun?'}
+            </h2>
+            <div className="grid grid-cols-3 gap-2 text-center">
+              <div className="rounded-xl bg-emerald-50 border border-emerald-200 py-2">
+                <p className="text-lg font-black text-emerald-700">{answeredCount}</p>
+                <p className="text-[10px] font-bold text-emerald-800">Cevaplanan</p>
+              </div>
+              <div className="rounded-xl bg-slate-50 border border-slate-200 py-2">
+                <p className="text-lg font-black text-slate-700">
+                  {sortedQuestions.length - answeredCount}
+                </p>
+                <p className="text-[10px] font-bold text-slate-600">Boş</p>
+              </div>
+              <div className="rounded-xl bg-amber-50 border border-amber-200 py-2">
+                <p className="text-lg font-black text-amber-700">{flaggedIds.size}</p>
+                <p className="text-[10px] font-bold text-amber-800">Sonra Bak</p>
+              </div>
+            </div>
+            {!isPreviewMode && (
+              <p className="text-xs text-slate-600 leading-relaxed">
+                Bitirdikten sonra cevaplarını değiştiremez ve sınava geri
+                dönemezsin.
+              </p>
+            )}
+            <div className="flex gap-2">
+              <button
+                type="button"
+                autoFocus
+                onClick={() => setConfirmFinishOpen(false)}
+                className="flex-1 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold cursor-pointer"
+              >
+                Sınava Dön
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmFinishOpen(false);
+                  handleFinishExam();
+                }}
+                className="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer"
+              >
+                Evet, Bitir
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
