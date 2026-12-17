@@ -274,7 +274,9 @@ function App() {
       />
     );
   }
-  if (isReviewRoute && user) {
+  // Soru inceleme yalnızca öğretmen ve yöneticiye: öğrenci /inceleme
+  // adresinde kalmış bir cihazda giriş yaparsa normal ekranına düşer.
+  if (isReviewRoute && user && isStaff) {
     return (
       <QuestionReviewPanel
         userId={user.id}
@@ -285,7 +287,12 @@ function App() {
           window.history.pushState({}, '', '/');
           setIsReviewRoute(false);
         }}
-        onSignOut={signOut}
+        onSignOut={async () => {
+          // Çıkıştan sonra giriş yapan kişi inceleme adresinde başlamasın
+          window.history.replaceState(window.history.state, '', '/');
+          setIsReviewRoute(false);
+          await signOut();
+        }}
       />
     );
   }
