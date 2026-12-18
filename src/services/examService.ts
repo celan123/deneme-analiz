@@ -1,5 +1,6 @@
 import { supabase } from '../lib/supabase';
 import { tumSayfalar } from '../lib/tumSayfalar';
+import { parseQuestionPaper } from './examSessionService';
 import type {
   AgentQuestionInput,
   Exam,
@@ -198,16 +199,7 @@ export async function fetchExamDataset(examId: string): Promise<ExamDataset> {
 
   const answerKey = parseAnswerKey(keyRes.data);
   const questions = applyAnswerKey(
-    ((questionsRes.data ?? []) as Omit<Question, 'exam_id' | 'correct_option'>[]).map(
-      (q) => ({
-        ...q,
-        exam_id: examId,
-        correct_option: null,
-        question_type: q.question_type ?? undefined,
-        question_text: q.question_text ?? undefined,
-        options: q.options ?? undefined,
-      })
-    ),
+    parseQuestionPaper(examId, questionsRes.data),
     answerKey.key
   );
 
@@ -248,11 +240,13 @@ export type ExamResultsRefresh =
     };
 
 /**
- * Teslimden sonra cevap anahtarını ve sıralamayı tazeler; sınavı ve soruları
- * yeniden indirmeye gerek yoktur. Cevaplar henüz açılmadıysa sonuçlar istenmez.
+ * Teslimden sonra cevap anahtarını ve sıralamayı tazeler. Cevaplar henüz
+ * açılmadıysa sonuçlar istenmez. Sorular, sınav açılırken öğrenciye
+ * verilmediyse (sunucudaki oturumla gelirler) burada bir kez indirilir.
  */
 export async function refreshExamResults(
-  examId: string
+  examId: string,
+  opts: { needQuestions?: boolean } = {}
 ): Promise<ExamResultsRefresh> {
   if (!supabase) {
     throw new Error('Supabase ortam değişkenleri (.env.local) tanımlı değil.');
@@ -267,18 +261,30 @@ export async function refreshExamResults(
     return { revealed: false, waitSeconds: answerKey.waitSeconds };
   }
 
-  const resultsRes = await supabase.rpc('get_exam_results', {
-    p_exam_id: examId,
-  });
+  const [resultsRes, questionsRes] = await Promise.all([
+    supabase.rpc('get_exam_results', { p_exam_id: examId }),
+    opts.needQuestions
+      ? supabase.rpc('get_exam_questions', { p_exam_id: examId })
+      : Promise.resolve(null),
+  ]);
   if (resultsRes.error) throw resultsRes.error;
+  if (questionsRes?.error) throw questionsRes.error;
   const results = parseExamResults(resultsRes.data);
+  const fetchedQuestions = questionsRes
+    ? parseQuestionPaper(examId, questionsRes.data)
+    : null;
 
   return {
     revealed: true,
     merge: (dataset) => ({
       ...dataset,
       ...results,
-      questions: applyAnswerKey(dataset.questions, answerKey.key),
+      questions: applyAnswerKey(
+        fetchedQuestions && fetchedQuestions.length > 0
+          ? fetchedQuestions
+          : dataset.questions,
+        answerKey.key
+      ),
       answers_revealed: true,
     }),
   };

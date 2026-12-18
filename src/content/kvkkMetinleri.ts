@@ -44,8 +44,11 @@ export interface KvkkBelge {
 /**
  * 2026-12-17: iletişim e-postası ve veri sorumlusu adı değişti; sınıf
  * öğretmeninin öğrenci adını, e-postasını düzeltip şifre verebilmesi eklendi.
+ * 2026-12-18: sınav oturumu sunucuya taşındı; öğretmen yoklamada öğrencinin
+ * sınava giriş, başlama ve teslim saatini, sınav sırasında bağlı olup
+ * olmadığını ve kaç soruyu cevapladığını görür.
  */
-const SURUM = '2026-12-17';
+const SURUM = '2026-12-18';
 
 const BASVURU = `Haklarını kullanmak için ${VERI_SORUMLUSU.eposta} adresine yazabilirsin. Başvurun en geç 30 gün içinde yanıtlanır.`;
 
@@ -70,7 +73,7 @@ const ogrenciAydinlatma: KvkkBelge = {
       baslik: 'Hangi bilgileri, neden alıyoruz?',
       satirlar: [
         'Ad soyad, e-posta, sınıf düzeyi ve yazarsan okul adı: hesabını açmak ve seni tanımak için.',
-        'Katıldığın sınıf ve bekleme odasına giriş saatin: öğretmeninin yoklama alabilmesi için.',
+        'Katıldığın sınıf; sınava giriş, başlama ve teslim saatin; sınav sırasında ekranının bağlı olup olmadığı ve kaç soruyu cevapladığın: öğretmeninin yoklama alabilmesi ve süreni doğru tutabilmek için.',
         'Cevapların, her soruda geçirdiğin süre, cevabını kaç kez değiştirdiğin, netin ve sıran: sonucunu ve hangi konuda desteğe ihtiyacın olduğunu göstermek için.',
         'Velinin adı soyadı ve onay zamanı: veli onayını belgelemek için.',
         'IP adresi ve oturum kayıtları: hesabını ve siteyi güvende tutmak için.',
@@ -121,7 +124,7 @@ const veliRizaVeri: KvkkBelge = {
     {
       baslik: 'Neye rıza veriyorsunuz?',
       satirlar: [
-        'Velisi olduğunuz öğrencinin adı soyadı, e-postası, sınıf düzeyi, okulu, katıldığı sınıflar, sınav cevapları, soru başına süresi, cevap değiştirme sayısı, neti ve sıralamasının işlenmesine.',
+        'Velisi olduğunuz öğrencinin adı soyadı, e-postası, sınıf düzeyi, okulu, katıldığı sınıflar, sınava giriş, başlama ve teslim saatleri, sınav sırasında bağlı olup olmadığı ve cevapladığı soru sayısı, sınav cevapları, soru başına süresi, cevap değiştirme sayısı, neti ve sıralamasının işlenmesine.',
         'Amaç: öğrencinin çevrim içi sınavlara katılması, sonucunun hesaplanması ve öğretmenlerinin öğrenme eksiklerini görmesi.',
         'Öğrencinin katıldığı sınıfın öğretmeni, öğrencinin adını soyadını ve e-postasını görür; yanlış yazılmışsa düzeltebilir ve öğrenci şifresini unutursa yeni şifre verebilir.',
         'Sınav bitince aynı sınava katılan öğrenciler, öğrencinin kısaltılmış adını (örneğin “Ali Y.”), sınıfını, sonucunu ve cevaplarını görebilir.',

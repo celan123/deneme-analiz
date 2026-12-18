@@ -2,10 +2,12 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { serverNow, syncServerClock } from '../lib/serverClock';
 import { supabase } from '../lib/supabase';
 import {
-  fetchExamScheduleTimestamps,
-  joinWaitingRoom,
-  leaveWaitingRoom,
-} from '../services/waitingRoomService';
+  fetchExamSchedule,
+  openExamSession,
+  sendExamHeartbeat,
+  startExamSession,
+  type ExamSessionState,
+} from '../services/examSessionService';
 import {
   clearPendingSubmission,
   loadPendingSubmission,
@@ -62,6 +64,10 @@ interface StudentExamViewProps {
 }
 
 type ExamPhase =
+  // Öğrencinin sunucudaki oturumu soruluyor
+  | 'CONNECTING'
+  // Sınava girilemez (sunucu sebebi yazar)
+  | 'CLOSED'
   | 'WAITING_ROOM'
   | 'START'
   | 'IN_PROGRESS'
@@ -110,6 +116,15 @@ interface ExamDraftSnapshot {
 }
 
 const DRAFT_MAX_AGE_MS = 24 * 60 * 60 * 1000; // 24 saat
+
+/** Sınav sırasında sunucuya "buradayım" sinyali aralığı (rastgele ±%20). */
+const HEARTBEAT_MS = 30_000;
+/** Bekleme odasında sunucuya yoklama aralığı (rastgele ±%20). */
+const WAITING_POLL_MS = 15_000;
+/** Sınav saati gelince 150 öğrencinin isteği aynı ana düşmesin. */
+const START_SPREAD_MS = 1_500;
+
+const NO_QUESTIONS: Question[] = [];
 
 /** Öğrenci sınavı, sürenin bu oranı dolmadan elle bitiremez. */
 const MIN_FINISH_RATIO = 0.3;
@@ -229,9 +244,24 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
   onBackToLobby,
   onViewCompletedReport,
 }) => {
+  // Öğrencide sınavın başlama anı, bitiş saati ve katılım türü sunucudaki
+  // oturumdan gelir; sorular da ancak sınav başlarken sunucudan alınır.
+  // Öğretmenin önizlemesi ve kendi denemesi eskisi gibi cihazda işler.
+  const usesServerSession = !isPreviewMode && !isStaff && Boolean(supabase);
+  const [paperQuestions, setPaperQuestions] = useState<Question[] | null>(null);
+  const [session, setSession] = useState<ExamSessionState | null>(null);
+  const [sessionError, setSessionError] = useState<string | null>(null);
+  const [closedReason, setClosedReason] = useState<string | null>(null);
+  const [connectNonce, setConnectNonce] = useState<number>(0);
+  const [startingSession, setStartingSession] = useState<boolean>(false);
+
+  const sourceQuestions = usesServerSession
+    ? (paperQuestions ?? NO_QUESTIONS)
+    : questions;
   const sortedQuestions = useMemo(
-    () => [...questions].sort((a, b) => a.question_number - b.question_number),
-    [questions]
+    () =>
+      [...sourceQuestions].sort((a, b) => a.question_number - b.question_number),
+    [sourceQuestions]
   );
 
   // Soru paleti: ardışık aynı dersteki sorular tek blokta toplanır ve her
@@ -324,12 +354,14 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
 
   // Önizlemede ara ekran atlanır; zamanlı sınavda erken girildiyse Bekleme Odası açılır
   const startsInWaitingRoom =
+    !usesServerSession &&
     !isPreviewMode &&
     isLockedMode &&
     getExamScheduleState(exam).phase === 'UPCOMING';
 
   const [phase, setPhase] = useState<ExamPhase>(() => {
     if (pending) return 'SUBMITTING';
+    if (usesServerSession) return 'CONNECTING';
     if (startsInWaitingRoom) return 'WAITING_ROOM';
     if (isPreviewMode) return 'IN_PROGRESS';
     if (initialDraft?.phase === 'IN_PROGRESS') return 'IN_PROGRESS';
@@ -355,7 +387,10 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
         setPriorAttempt(found);
         clearExamDraft(draftKey);
         setPhase((p) =>
-          p === 'START' || p === 'WAITING_ROOM' || p === 'IN_PROGRESS'
+          p === 'START' ||
+          p === 'WAITING_ROOM' ||
+          p === 'IN_PROGRESS' ||
+          p === 'CONNECTING'
             ? 'ALREADY_DONE'
             : p
         );
@@ -422,7 +457,8 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
 
   const [currentIdx, setCurrentIdx] = useState<number>(() => {
     const idx = initialDraft?.currentIdx ?? 0;
-    if (sortedQuestions.length === 0) return 0;
+    // Oturumda sorular sonradan gelir; sıra o zaman sınırlanır
+    if (sortedQuestions.length === 0) return usesServerSession ? Math.max(0, idx) : 0;
     return Math.min(Math.max(0, idx), sortedQuestions.length - 1);
   });
   const [selectedAnswers, setSelectedAnswers] = useState<
@@ -574,12 +610,14 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
   }, [isPreviewMode, completedRecord, dataset]);
 
   useEffect(() => {
+    // Oturumda katılım türünü sunucu belirler (aşağıdaki açılış ve başlatma)
+    if (usesServerSession) return;
     if (isPreviewMode) {
       setParticipationType('GUEST');
     } else if (effectiveLockedType) {
       setParticipationType(effectiveLockedType);
     }
-  }, [isPreviewMode, effectiveLockedType]);
+  }, [usesServerSession, isPreviewMode, effectiveLockedType]);
 
   // Sınav ekranı açılınca sunucu saati tazelenir (son ölçüm yeniyse istek atılmaz)
   useEffect(() => {
@@ -587,31 +625,139 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
   }, [isPreviewMode]);
 
   // =========================================================================
-  // BEKLEME ODASI: KAYIT + GERİ SAYIM + ÖĞRETMEN "ŞİMDİ BAŞLAT" DİNLEYİCİSİ
+  // SUNUCU OTURUMU: AÇILIŞ, BAŞLATMA, BEKLEME ODASI, SİNYAL
   // =========================================================================
+
+  // Sunucunun bildirdiği sınav saatini ekrana işler (öğretmen saati
+  // değiştirdiyse ya da "Şimdi Başlat" dediyse burada güncellenir).
+  const applySessionSchedule = (st: ExamSessionState) => {
+    setLiveStartsAt(st.startsAt);
+    setLiveEndsAt(st.endsAt);
+  };
+
+  const startingRef = useRef<boolean>(false);
+  const startFailuresRef = useRef<number>(0);
+  const nextStartAttemptRef = useRef<number>(0);
+  const waitingStartTimerRef = useRef<number | undefined>(undefined);
+  const unmountedRef = useRef<boolean>(false);
+  useEffect(() => {
+    unmountedRef.current = false;
+    return () => {
+      unmountedRef.current = true;
+      window.clearTimeout(waitingStartTimerRef.current);
+    };
+  }, []);
+
+  // Sınavı sunucuda başlatır ya da başlamış oturuma döner. Sorular, bitiş
+  // saati ve katılım türü yanıtta gelir; saat gelmediyse bekleme odası açılır.
+  const beginServerSession = async (): Promise<void> => {
+    if (startingRef.current || unmountedRef.current) return;
+    startingRef.current = true;
+    setStartingSession(true);
+    try {
+      const st = await startExamSession(exam.id);
+      if (unmountedRef.current) return;
+      startFailuresRef.current = 0;
+      setSessionError(null);
+      setSession(st);
+      applySessionSchedule(st);
+
+      if (st.status === 'BASLADI' && st.questions && st.deadlineAt && st.startedAt) {
+        const serverStartedMs = new Date(st.startedAt).getTime();
+        // Bu cihazdaki taslak başka bir denemeden kaldıysa (ör. bu sürümden
+        // önce) cevapları bu oturuma taşınmaz.
+        const draftStarted = initialDraft?.startedAtMs ?? null;
+        if (
+          initialDraft &&
+          (draftStarted === null || Math.abs(draftStarted - serverStartedMs) > 5_000)
+        ) {
+          setSelectedAnswers({});
+          setChangeCounts({});
+          setTimeSpentMap({});
+          setFlaggedIds(new Set());
+          setCurrentIdx(0);
+          setShowRestoredBanner(false);
+        } else {
+          const last = Math.max(0, st.questions.length - 1);
+          setCurrentIdx((i) => Math.min(Math.max(0, i), last));
+        }
+        setPaperQuestions(st.questions);
+        setStartedAtMs(serverStartedMs);
+        setDeadlineMs(new Date(st.deadlineAt).getTime());
+        if (st.participationType) setParticipationType(st.participationType);
+        setPhase('IN_PROGRESS');
+        return;
+      }
+      if (st.status === 'BEKLIYOR') {
+        setPhase('WAITING_ROOM');
+        return;
+      }
+      if (st.status === 'TESLIM_EDILDI') {
+        clearExamDraft(draftKey);
+        setPhase('ALREADY_DONE');
+        return;
+      }
+      setClosedReason(st.reason ?? 'Bu sınava şu an girilemez.');
+      setPhase('CLOSED');
+    } catch (err) {
+      if (unmountedRef.current) return;
+      startFailuresRef.current += 1;
+      nextStartAttemptRef.current =
+        Date.now() + Math.min(15_000, 1_000 * 2 ** startFailuresRef.current);
+      setSessionError(describeSubmitError(err));
+    } finally {
+      startingRef.current = false;
+      if (!unmountedRef.current) setStartingSession(false);
+    }
+  };
+
+  // Açılış: öğrencinin sunucudaki durumu sorulur (soru gelmez)
+  useEffect(() => {
+    if (phase !== 'CONNECTING') return;
+    let cancelled = false;
+    openExamSession(exam.id)
+      .then(async (st) => {
+        if (cancelled) return;
+        setSession(st);
+        applySessionSchedule(st);
+        if (st.participationType) setParticipationType(st.participationType);
+        switch (st.status) {
+          case 'TESLIM_EDILDI':
+            clearExamDraft(draftKey);
+            setPhase('ALREADY_DONE');
+            return;
+          case 'BASLADI':
+            // Sayfa yenilendi ya da telefon kapandı: kaldığı yerden devam
+            await beginServerSession();
+            return;
+          case 'BEKLIYOR':
+            setWaitingRegistered(true);
+            setPhase('WAITING_ROOM');
+            return;
+          case 'ACIK':
+            setPhase('START');
+            return;
+          default:
+            setClosedReason(st.reason ?? 'Bu sınava şu an girilemez.');
+            setPhase('CLOSED');
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) setSessionError(describeSubmitError(err));
+      });
+    return () => {
+      cancelled = true;
+    };
+    // beginServerSession her çizimde yenilenir; açılış yalnızca faza bağlı
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase, connectNonce, exam.id]);
+
+  // Bekleme odası: sunucuya aralıklı yoklama (öğretmen "burada" görür) ve
+  // öğretmenin "Şimdi Başlat" komutunu anında yakalayan dinleyici
   useEffect(() => {
     if (phase !== 'WAITING_ROOM') return;
 
     let cancelled = false;
-    let registered = false;
-
-    const register = () => {
-      if (!profile?.id || registered) return;
-      joinWaitingRoom({
-        examId: exam.id,
-        userId: profile.id,
-        fullName: fullName.trim() || profile.full_name || 'Öğrenci',
-        classroom,
-      })
-        .then(() => {
-          registered = true;
-          if (!cancelled) setWaitingRegistered(true);
-        })
-        .catch(() => {
-          // Sonraki yoklamada yeniden denenir
-        });
-    };
-    register();
 
     const clockId = window.setInterval(() => {
       setWaitingNowMs(serverNow());
@@ -624,31 +770,43 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
       if (cancelled) return;
       setLiveStartsAt(nextStarts);
       setLiveEndsAt(nextEnds);
-      const st = getExamScheduleState({
-        starts_at: nextStarts,
-        ends_at: nextEnds,
-      });
-      if (st.phase === 'LIVE' || st.phase === 'ALWAYS_OPEN') {
-        setPhase('IN_PROGRESS');
-      }
     };
 
-    // "Şimdi Başlat" Realtime ile anında gelir; yoklama yalnızca yedektir.
-    // Aralık, 150 öğrencinin isteği aynı saniyeye düşmesin diye rastgele kayar.
-    let realtimeReady = false;
     let pollId: number | undefined;
     const schedulePoll = () => {
-      const base = realtimeReady ? 10_000 : 5_000;
-      pollId = window.setTimeout(poll, base * (0.8 + Math.random() * 0.4));
+      pollId = window.setTimeout(
+        poll,
+        WAITING_POLL_MS * (0.8 + Math.random() * 0.4)
+      );
     };
     const poll = async () => {
-      register();
-      const latest = await fetchExamScheduleTimestamps(exam.id);
-      if (cancelled) return;
-      if (latest) {
-        applyUpdatedSchedule(latest.starts_at, latest.ends_at);
+      try {
+        if (usesServerSession) {
+          const st = await openExamSession(exam.id);
+          if (cancelled) return;
+          setWaitingRegistered(true);
+          applyUpdatedSchedule(st.startsAt, st.endsAt);
+          if (st.status === 'TESLIM_EDILDI') {
+            setPhase('ALREADY_DONE');
+            return;
+          }
+          if (st.status === 'KAPALI') {
+            setClosedReason(st.reason ?? 'Bu sınava şu an girilemez.');
+            setPhase('CLOSED');
+            return;
+          }
+        } else {
+          const latest = await fetchExamSchedule(exam.id);
+          if (cancelled) return;
+          if (latest) {
+            setWaitingRegistered(true);
+            applyUpdatedSchedule(latest.starts_at, latest.ends_at);
+          }
+        }
+      } catch {
+        // Bir sonraki yoklamada yeniden denenir
       }
-      schedulePoll();
+      if (!cancelled) schedulePoll();
     };
     schedulePoll();
 
@@ -674,9 +832,7 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
               );
             }
           )
-          .subscribe((status) => {
-            realtimeReady = status === 'SUBSCRIBED';
-          })
+          .subscribe()
       : null;
 
     return () => {
@@ -687,19 +843,83 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
         supabase.removeChannel(channel);
       }
     };
-  }, [phase, exam.id, profile?.id, profile?.full_name, fullName, classroom]);
+  }, [phase, exam.id, usesServerSession]);
 
-  // Bekleme odasında geri sayım 00:00'a ulaştığı an soruları otomatik aç
+  // Bekleme odasında geri sayım 00:00'a ulaşınca sınav açılır. Oturumda
+  // sorular sunucudan istenir; sunucu "henüz değil" derse saat güncellenir ve
+  // bir sonraki saniyede yeniden denenir.
   useEffect(() => {
     if (phase !== 'WAITING_ROOM') return;
     const sched = getExamScheduleState(
       { starts_at: liveStartsAt, ends_at: liveEndsAt },
       waitingNowMs
     );
-    if (sched.phase === 'LIVE' || sched.phase === 'ALWAYS_OPEN') {
+    if (sched.phase !== 'LIVE' && sched.phase !== 'ALWAYS_OPEN') return;
+    if (!usesServerSession) {
       setPhase('IN_PROGRESS');
+      return;
     }
-  }, [phase, liveStartsAt, liveEndsAt, waitingNowMs]);
+    if (startingRef.current || waitingStartTimerRef.current !== undefined) return;
+    if (Date.now() < nextStartAttemptRef.current) return;
+    waitingStartTimerRef.current = window.setTimeout(() => {
+      waitingStartTimerRef.current = undefined;
+      void beginServerSession();
+    }, Math.random() * START_SPREAD_MS);
+    // beginServerSession her çizimde yenilenir; tetik saate bağlı
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase, liveStartsAt, liveEndsAt, waitingNowMs, usesServerSession]);
+
+  // Sınav sırasında 30 sn'de bir sunucuya sinyal: öğretmen yoklamada kimin
+  // çözdüğünü, kimin bağlantısının koptuğunu ve kaç soru cevaplandığını görür.
+  const answeredCountRef = useRef<number>(0);
+  useEffect(() => {
+    answeredCountRef.current = Object.values(selectedAnswers).filter(Boolean).length;
+  }, [selectedAnswers]);
+
+  useEffect(() => {
+    if (phase !== 'IN_PROGRESS' || !usesServerSession) return;
+
+    let cancelled = false;
+    let inFlight = false;
+    let timer: number | undefined;
+
+    const beat = async () => {
+      if (inFlight || cancelled) return;
+      inFlight = true;
+      try {
+        const res = await sendExamHeartbeat(exam.id, answeredCountRef.current);
+        if (!cancelled && res.deadlineAt) {
+          const next = new Date(res.deadlineAt).getTime();
+          setDeadlineMs((prev) => (prev === next ? prev : next));
+        }
+      } catch {
+        // Bağlantı yoksa bir sonraki sinyalde yeniden denenir
+      } finally {
+        inFlight = false;
+      }
+      if (!cancelled) {
+        window.clearTimeout(timer);
+        timer = window.setTimeout(
+          beat,
+          HEARTBEAT_MS * (0.8 + Math.random() * 0.4)
+        );
+      }
+    };
+
+    timer = window.setTimeout(beat, 2_000 + Math.random() * 3_000);
+
+    // Telefon kilitten açılınca hemen bildir
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void beat();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [phase, usesServerSession, exam.id]);
 
   // Sınav aktifken her saniye aktif sorunun süre sayacını 1 artır
   useEffect(() => {
@@ -717,17 +937,28 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
     return () => window.clearInterval(timer);
   }, [phase]);
 
-  const handleLeaveWaitingRoom = async () => {
-    if (profile?.id) {
-      await leaveWaitingRoom(exam.id, profile.id);
-    }
+  // Oturum kaydı sunucuda kalır; öğretmen öğrencinin ayrıldığını, ekranından
+  // sinyal gelmeyince görür.
+  const handleLeaveWaitingRoom = () => {
+    window.clearTimeout(waitingStartTimerRef.current);
+    waitingStartTimerRef.current = undefined;
     onBackToLobby?.();
   };
 
+  // Lobide, sınava girmeden önce görünen soru sayısı
+  const questionCount = usesServerSession
+    ? (paperQuestions?.length ?? session?.questionCount ?? 0)
+    : sortedQuestions.length;
+
   const handleStartExam = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!fullName.trim() || sortedQuestions.length === 0) return;
+    if (!fullName.trim() || questionCount === 0) return;
     if (!priorChecked || priorAttempt) return;
+
+    if (usesServerSession) {
+      void beginServerSession();
+      return;
+    }
 
     if (
       isLockedMode &&
@@ -773,10 +1004,13 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
     if (finishedRef.current) return;
     finishedRef.current = true;
 
+    // Oturumda tür sunucudan gelir; teslimde de sunucu yeniden karar verir
     const effectiveParticipation: ParticipationType = isPreviewMode
       ? 'GUEST'
-      : (effectiveLockedType ??
-        (allowGuests ? participationType : 'OFFICIAL'));
+      : usesServerSession
+        ? participationType
+        : (effectiveLockedType ??
+          (allowGuests ? participationType : 'OFFICIAL'));
 
     const newStudent: Student = {
       id: isPreviewMode ? `preview-${Date.now()}` : createStudentRecordId(),
@@ -949,7 +1183,10 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
       deadlineMs ?? serverNow() + (exam.duration_minutes ?? 40) * 60 * 1000;
     const scheduleEndMs = liveEndsAt ? new Date(liveEndsAt).getTime() : null;
 
+    // Oturumda bitiş saati sunucudadır (resmi katılımda sınavın bitişini
+    // zaten aşmaz); cihazda yeniden hesaplanmaz.
     const effectiveDeadline =
+      !usesServerSession &&
       scheduleEndMs &&
       scheduleEndMs > serverNow() &&
       participationType === 'OFFICIAL'
@@ -976,6 +1213,7 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
   }, [
     phase,
     isPreviewMode,
+    usesServerSession,
     deadlineMs,
     exam.duration_minutes,
     liveEndsAt,
@@ -1003,6 +1241,66 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
   };
 
   // =========================================================================
+  // OTURUM SORULUYOR / SINAVA GİRİLEMEZ
+  // =========================================================================
+  if (phase === 'CONNECTING' || phase === 'CLOSED') {
+    const closed = phase === 'CLOSED';
+    return (
+      <div className="max-w-xl mx-auto p-6 md:p-10">
+        <div
+          role="status"
+          className="bg-white rounded-2xl border border-slate-200 shadow-sm p-8 text-center space-y-4"
+        >
+          <h2 className="text-lg font-black text-slate-900">{exam.title}</h2>
+          {closed ? (
+            <p className="text-sm font-semibold text-rose-700">
+              {closedReason ?? 'Bu sınava şu an girilemez.'}
+            </p>
+          ) : sessionError || startingSession ? (
+            <>
+              <p className="text-sm text-slate-600">
+                {startingSession
+                  ? 'Sınavın açılıyor...'
+                  : 'Sınav bilgileri alınamadı.'}
+              </p>
+              {sessionError && !startingSession && (
+                <>
+                  <p className="text-xs font-semibold text-rose-700">
+                    Sebep: {sessionError}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSessionError(null);
+                      setConnectNonce((n) => n + 1);
+                    }}
+                    className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-extrabold cursor-pointer"
+                  >
+                    Tekrar dene
+                  </button>
+                </>
+              )}
+            </>
+          ) : (
+            <p className="text-sm text-slate-600">Sınav bilgileri alınıyor...</p>
+          )}
+          {onBackToLobby && (
+            <div>
+              <button
+                type="button"
+                onClick={onBackToLobby}
+                className="px-5 py-2.5 rounded-xl bg-white border border-slate-200 text-slate-700 text-sm font-bold cursor-pointer hover:border-indigo-300"
+              >
+                ← Lobiye Dön
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // =========================================================================
   // FAZ 0: CANLI BEKLEME ODASI (SORULAR KİLİTLİ, GERİ SAYIM AKTİF)
   // =========================================================================
   if (phase === 'WAITING_ROOM') {
@@ -1011,6 +1309,7 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
       waitingNowMs
     );
     const windowText = formatScheduleWindow(liveStartsAt, liveEndsAt);
+    const opening = sched.phase === 'LIVE' || sched.phase === 'ALWAYS_OPEN';
 
     return (
       <div className="max-w-xl mx-auto p-6 md:p-10 space-y-5">
@@ -1041,6 +1340,14 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
                 {formatCountdown(sched.msUntilStart)}
               </span>
             </div>
+
+            {usesServerSession && opening && (
+              <p role="status" className="text-xs font-bold text-emerald-200">
+                {sessionError
+                  ? `Sorular alınamadı (${sessionError}). Yeniden deneniyor...`
+                  : 'Sorular yükleniyor...'}
+              </p>
+            )}
           </div>
 
           <div className="p-7 space-y-5 text-center">
@@ -1061,7 +1368,7 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
                 Katılımcı: <strong>{fullName || profile?.full_name}</strong>
               </span>
               <span className="px-3 py-1 rounded-lg bg-slate-100">
-                {sortedQuestions.length} Soru • {exam.duration_minutes ?? 40} dk
+                {questionCount} Soru • {exam.duration_minutes ?? 40} dk
               </span>
             </div>
 
@@ -1149,7 +1456,7 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
             </div>
             <h1 className="text-2xl font-extrabold">{exam.title}</h1>
             <p className="text-xs text-slate-300">
-              {sortedQuestions.length} Soru • {exam.duration_minutes ?? 40} dk •
+              {questionCount} Soru • {exam.duration_minutes ?? 40} dk •
               Yanlış Götürme: {exam.wrong_penalty_ratio}
             </p>
           </div>
@@ -1280,14 +1587,27 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
               </div>
             )}
 
+            {sessionError && !startingSession && (
+              <p role="alert" className="text-xs font-semibold text-rose-700">
+                Sınav başlatılamadı: {sessionError} Tekrar deneyebilirsin.
+              </p>
+            )}
+
             <button
               type="submit"
               disabled={
-                sortedQuestions.length === 0 || !fullName.trim() || !priorChecked
+                questionCount === 0 ||
+                !fullName.trim() ||
+                !priorChecked ||
+                startingSession
               }
               className="w-full py-3.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 text-white font-extrabold text-sm shadow-md shadow-indigo-600/20 transition-colors cursor-pointer"
             >
-              {priorChecked ? 'Sınava Başla →' : 'Kontrol ediliyor...'}
+              {!priorChecked
+                ? 'Kontrol ediliyor...'
+                : startingSession
+                  ? 'Sınav açılıyor...'
+                  : 'Sınava Başla →'}
             </button>
           </form>
         </div>

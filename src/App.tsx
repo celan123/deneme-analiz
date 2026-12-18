@@ -418,7 +418,11 @@ function App() {
   const handleRefreshResults = async (): Promise<number | null> => {
     if (!isLiveDb || !dataset) return null;
     const examId = dataset.exam.id;
-    const result = await refreshExamResults(examId);
+    // Öğrenciye sorular sınav açılırken değil, sunucudaki oturumla gelir;
+    // karne için burada bir kez indirilir.
+    const result = await refreshExamResults(examId, {
+      needQuestions: dataset.questions.length === 0,
+    });
     if (!result.revealed) return result.waitSeconds ?? 0;
     setDataset((prev) =>
       prev?.exam.id === examId ? result.merge(prev) : prev
