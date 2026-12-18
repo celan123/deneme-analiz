@@ -14,6 +14,16 @@
 --      eski kurallarla işler.
 --   3) exam_waiting_room kaldırılır; yerini exam_sessions aldı.
 
+-- 1. adım çalışmadıysa hiçbir şey değiştirmeden dur
+do $$
+begin
+  if to_regclass('public.exam_sessions') is null
+     or to_regprocedure('public.sinav_kagidi(text)') is null then
+    raise exception 'Önce 2026-12-18_sinav_oturumu_1.sql çalıştırılmalı. Bu dosya hiçbir şeyi değiştirmedi.';
+  end if;
+end;
+$$;
+
 -- 1) Sorular sınavdan önce verilmez ---------------------------------------
 create or replace function public.get_exam_questions(p_exam_id text)
 returns jsonb
