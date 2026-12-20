@@ -13,6 +13,7 @@ import { StudentPostExamReport } from './components/StudentPostExamReport';
 import { ResultsPendingCard } from './components/ResultsPendingCard';
 import { TeacherLobby } from './components/TeacherLobby';
 import { KvkkGirisEkrani } from './components/KvkkGirisEkrani';
+import { ProfilTamamlaEkrani } from './components/ProfilTamamlaEkrani';
 import { KurumlarimEkrani } from './components/KurumlarimEkrani';
 import { useAuth } from './contexts/AuthContext';
 import { useKvkkDurumu } from './contexts/useKvkkDurumu';
@@ -268,6 +269,17 @@ function App() {
         userId={userId}
         rol={kvkk.eksikRol}
         onTamam={kvkk.tamamla}
+        onSignOut={signOut}
+      />
+    );
+  }
+  // Google ile ilk kez gelen öğrencinin sınıfı yoktur; adını ve sınıfını tamamlar
+  if (userId && profile?.role === 'student' && profile.grade == null) {
+    return (
+      <ProfilTamamlaEkrani
+        key={userId}
+        profile={profile}
+        onTamam={refreshProfile}
         onSignOut={signOut}
       />
     );

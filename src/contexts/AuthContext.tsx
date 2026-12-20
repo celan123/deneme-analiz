@@ -25,6 +25,7 @@ interface AuthContextValue {
   profile: UserProfile | null;
   authLoading: boolean;
   signIn: (email: string, password: string) => Promise<void>;
+  signInWithGoogle: () => Promise<void>;
   signUp: (params: SignUpParams) => Promise<void>;
   signOut: () => Promise<void>;
   refreshProfile: () => Promise<void>;
@@ -132,6 +133,21 @@ const signIn = async (emailOrUsername: string, password: string) => {
     if (error) throw error;
   };
 
+  // Sayfa Google'a gider; dönüşte oturumu supabase-js adresteki bilgiden kurar.
+  // Aynı e-postayla kayıtlı hesap varsa Supabase Google'ı o hesaba bağlar.
+  const signInWithGoogle = async () => {
+    if (!supabase) throw new Error('Supabase bağlantısı yok.');
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: {
+        redirectTo: `${window.location.origin}/`,
+        // Ortak telefonda doğru hesabın seçilebilmesi için her seferinde sorulur
+        queryParams: { prompt: 'select_account' },
+      },
+    });
+    if (error) throw error;
+  };
+
   const signUp = async (params: SignUpParams) => {
     if (!supabase) throw new Error('Supabase bağlantısı yok.');
     const { error } = await supabase.auth.signUp({
@@ -171,6 +187,7 @@ const signIn = async (emailOrUsername: string, password: string) => {
         profile,
         authLoading,
         signIn,
+        signInWithGoogle,
         signUp,
         signOut,
         refreshProfile,
