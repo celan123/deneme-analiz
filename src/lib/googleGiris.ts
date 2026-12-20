@@ -24,6 +24,29 @@ export function googleGirisGorunur(): boolean {
   }
 }
 
+const DAVET_ANAHTARI = 'arma_google_davet';
+
+/**
+ * Öğretmen Google ile kayıt olurken davet kodu Google'a gidip dönene kadar
+ * sekmede saklanır; dönüşte "Son bir adım" ekranı kodu hazır getirir.
+ */
+export function googleDavetKoduSakla(kod: string | null): void {
+  try {
+    if (kod) sessionStorage.setItem(DAVET_ANAHTARI, kod);
+    else sessionStorage.removeItem(DAVET_ANAHTARI);
+  } catch {
+    // Depolama kapalıysa öğretmen kodu dönüşte yeniden yazar
+  }
+}
+
+export function googleDavetKodu(): string {
+  try {
+    return sessionStorage.getItem(DAVET_ANAHTARI) ?? '';
+  } catch {
+    return '';
+  }
+}
+
 /** Google'dan hata ile dönülürse adresteki hata kodundan okunur mesaj */
 export function googleDonusHatasi(): string | null {
   const sorgu = new URLSearchParams(window.location.search);

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { supabase } from '../lib/supabase';
 import {
+  googleDavetKoduSakla,
   googleDonusAdresiniTemizle,
   googleDonusHatasi,
   googleGirisGorunur,
@@ -55,6 +56,13 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const handleGoogle = async () => {
     setError(null);
     setInfo(null);
+    const ogretmenKaydi = mode === 'SIGNUP' && role === 'teacher';
+    const kod = inviteCode.trim().toUpperCase();
+    if (ogretmenKaydi && !kod) {
+      setError('Google ile öğretmen kaydı için önce davet kodunu yazınız.');
+      return;
+    }
+    googleDavetKoduSakla(ogretmenKaydi ? kod : null);
     setGoogleYonlendiriliyor(true);
     try {
       await signInWithGoogle();
@@ -172,6 +180,37 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     }
   };
 
+  // Giriş, öğrenci kaydı ve (davet kodunun altında) öğretmen kaydında kullanılır
+  const googleBolumu = (ogretmen: boolean) => (
+    <div className="space-y-3">
+                <button
+                  type="button"
+                  onClick={handleGoogle}
+                  disabled={googleYonlendiriliyor || loading}
+                  className="w-full flex items-center justify-center gap-2.5 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-50 text-sm font-extrabold text-slate-800 cursor-pointer transition-colors"
+                >
+                  <GoogleLogo />
+                  {googleYonlendiriliyor
+                    ? 'Google’a yönlendiriliyor...'
+                    : mode === 'LOGIN'
+                      ? 'Google ile giriş yap'
+                      : 'Google ile kayıt ol'}
+                </button>
+                <p className="text-[11px] text-slate-500 text-center leading-relaxed">
+                  {mode === 'LOGIN'
+                    ? 'Gmail adresinle kayıtlıysan aynı hesabına girersin. Kullanıcı adıyla açılan hesaplar şifreyle girer.'
+                    : ogretmen
+                      ? 'Davet kodunu yazdıktan sonra Google hesabınızla şifresiz kayıt olabilirsiniz.'
+                      : 'Google hesabınla şifresiz kayıt olursun; ardından velinle birlikte onay ekranını doldurursun.'}
+                </p>
+                <div className="flex items-center gap-3 text-[11px] font-bold text-slate-400 uppercase">
+                  <span className="h-px flex-1 bg-slate-200" />
+                  veya
+                  <span className="h-px flex-1 bg-slate-200" />
+                </div>
+              </div>
+  );
+
   return (
     <div className="min-h-screen bg-slate-100/80 flex items-center justify-center p-4 sm:p-6">
       <div className="w-full max-w-md space-y-4">
@@ -237,33 +276,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               </div>
             )}
 
-            {googleGorunur && !(mode === 'SIGNUP' && role === 'teacher') && (
-              <div className="space-y-3">
-                <button
-                  type="button"
-                  onClick={handleGoogle}
-                  disabled={googleYonlendiriliyor || loading}
-                  className="w-full flex items-center justify-center gap-2.5 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-50 text-sm font-extrabold text-slate-800 cursor-pointer transition-colors"
-                >
-                  <GoogleLogo />
-                  {googleYonlendiriliyor
-                    ? 'Google’a yönlendiriliyor...'
-                    : mode === 'LOGIN'
-                      ? 'Google ile giriş yap'
-                      : 'Google ile kayıt ol'}
-                </button>
-                <p className="text-[11px] text-slate-500 text-center leading-relaxed">
-                  {mode === 'LOGIN'
-                    ? 'Gmail adresinle kayıtlıysan aynı hesabına girersin. Öğretmenler kullanıcı adı ve şifreyle girer.'
-                    : 'Google hesabınla şifresiz kayıt olursun; ardından velinle birlikte onay ekranını doldurursun.'}
-                </p>
-                <div className="flex items-center gap-3 text-[11px] font-bold text-slate-400 uppercase">
-                  <span className="h-px flex-1 bg-slate-200" />
-                  veya
-                  <span className="h-px flex-1 bg-slate-200" />
-                </div>
-              </div>
-            )}
+            {googleGorunur &&
+              !(mode === 'SIGNUP' && role === 'teacher') &&
+              googleBolumu(false)}
 
             {mode === 'SIGNUP' && (
               <>
@@ -323,6 +338,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                     </p>
                   </div>
                 )}
+
+                {role === 'teacher' && googleGorunur && googleBolumu(true)}
 
                 <div>
                   <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">

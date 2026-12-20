@@ -262,6 +262,18 @@ function App() {
     return startServerClockSync();
   }, []);
 
+  // Google ile ilk kez gelen hesabın sınıfı yoktur: önce öğrenci mi öğretmen mi
+  // olduğu belirlenir (öğretmen davet koduyla), sonra KVKK doğru role göre sorulur
+  if (userId && profile?.role === 'student' && profile.grade == null) {
+    return (
+      <ProfilTamamlaEkrani
+        key={userId}
+        profile={profile}
+        onTamam={refreshProfile}
+        onSignOut={signOut}
+      />
+    );
+  }
   if (userId && kvkk.eksikRol) {
     return (
       <KvkkGirisEkrani
@@ -269,17 +281,6 @@ function App() {
         userId={userId}
         rol={kvkk.eksikRol}
         onTamam={kvkk.tamamla}
-        onSignOut={signOut}
-      />
-    );
-  }
-  // Google ile ilk kez gelen öğrencinin sınıfı yoktur; adını ve sınıfını tamamlar
-  if (userId && profile?.role === 'student' && profile.grade == null) {
-    return (
-      <ProfilTamamlaEkrani
-        key={userId}
-        profile={profile}
-        onTamam={refreshProfile}
         onSignOut={signOut}
       />
     );
