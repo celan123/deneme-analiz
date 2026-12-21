@@ -5,9 +5,14 @@
  *
  * Havuzdaki sorular görsel en üstteyken yazıldı ("yukarıdaki tabloda").
  * Metin burada görselden önce ve sonra gösterilecek iki parçaya ayrılır;
- * görselden önceki parçada "yukarıda" → "aşağıda" (İngilizcede above → below)
- * olarak gösterilir. Veritabanındaki metin değişmez. Doğrudan "aşağıdaki"
- * diye yazılmış sorular da aynı kuralla doğru yerleşir.
+ * görselden önceki parçada "yukarıda" → "aşağıda" olarak gösterilir.
+ * Veritabanındaki metin değişmez. Doğrudan "aşağıdaki" diye yazılmış
+ * sorular da aynı kuralla doğru yerleşir.
+ *
+ * İstisna İngilizce: MEBİ İngilizce testinde görsel çoğunlukla en üsttedir
+ * ("Read the messages above."). Görsele "above" diye atıf yapan soruda görsel
+ * en üstte kalır; "below" ya da atıfsız bağlam cümlesiyle başlayan soruda
+ * görsel o paragrafın altına gelir.
  */
 export interface SoruParcalari {
   /** Görselden önceki hazırlık metni; boşsa görsel en üstte kalır */
@@ -18,13 +23,13 @@ export interface SoruParcalari {
 
 const GORSELE_GONDERME = /yukarıda|\babove\b/i;
 
+const ABOVE = /\babove\b/i;
+
 function asagiyaCevir(metin: string): string {
   return metin
     .replace(/YUKARIDA/g, 'AŞAĞIDA')
     .replace(/Yukarıda/g, 'Aşağıda')
-    .replace(/yukarıda/g, 'aşağıda')
-    .replace(/\bAbove\b/g, 'Below')
-    .replace(/\babove\b/g, 'below');
+    .replace(/yukarıda/g, 'aşağıda');
 }
 
 export function soruyuBol(metin: string, gorselVar: boolean): SoruParcalari {
@@ -48,6 +53,10 @@ export function soruyuBol(metin: string, gorselVar: boolean): SoruParcalari {
     .slice(0, son)
     .findIndex((p) => GORSELE_GONDERME.test(p));
   let yer = Math.max(0, ilkGonderme);
+  // İngilizce: "… above." diyen soruda görsel en üstte kalır
+  if (ABOVE.test(paragraflar[yer])) {
+    return { giris: '', devam: paragraflar.join('\n\n') };
+  }
   // "…şunları yazmıştır:" ile biten paragraf devamındaki listeden ayrılmaz
   if (/:\s*$/.test(paragraflar[yer]) && yer + 1 < son) yer += 1;
 
