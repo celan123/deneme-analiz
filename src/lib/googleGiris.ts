@@ -1,13 +1,12 @@
 /**
  * Google ile giriş düğmesinin görünürlüğü.
  *
- * Google Cloud'daki uygulama "Testing" durumundayken yalnızca test
- * kullanıcıları girebilir; diğerleri Google'dan "erişim engellendi" alır.
- * Bu yüzden düğme o süre boyunca yalnızca adrese `?google` eklenince görünür.
- * Uygulama yayınlanınca bu değer true yapılır; KVKK metni de aynı anda
- * güncellenir.
+ * Google Cloud'daki uygulama 2026-12-21'de yayınlandı ("In production").
+ * Uygulama yeniden "Testing" durumuna alınırsa burası false yapılmalı: o
+ * durumda test kullanıcısı olmayanlar Google'dan "erişim engellendi" alır.
+ * false iken düğme yalnızca adrese `?google` eklenince görünür.
  */
-export const GOOGLE_GIRIS_HERKESE_ACIK = false;
+export const GOOGLE_GIRIS_HERKESE_ACIK: boolean = true;
 
 const TEST_ANAHTARI = 'arma_google_test';
 
