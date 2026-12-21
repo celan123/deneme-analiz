@@ -72,6 +72,8 @@ interface TeacherInviteRow {
   expires_at: string;
   used_at: string | null;
   created_at: string;
+  /** Kod kendi kurumundaki bir öğretmen için üretildiyse kurumun adı */
+  kurum: string | null;
 }
 
 interface CreateInviteRpcResponse {
@@ -135,6 +137,9 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
   const [invites, setInvites] = useState<TeacherInviteRow[]>([]);
   const [loadingInvites, setLoadingInvites] = useState<boolean>(false);
   const [creatingInvite, setCreatingInvite] = useState<boolean>(false);
+  // Her kod için sorulur: kendi kurumundaki öğretmene mi? (kurum koda bağlanır)
+  const [davetHedefi, setDavetHedefi] = useState<'KENDI' | 'BASKA' | null>(null);
+  const [davetKurumId, setDavetKurumId] = useState<string>('');
 
   // Sınav Ayarları Modalı (Durum, Misafir, Çoklu Sınıf Atama, Zamanlı Pencere)
   const [settingsExam, setSettingsExam] = useState<Exam | null>(null);
@@ -357,13 +362,18 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
     try {
       const { data, error } = await supabase
         .from('teacher_invites')
-        .select('id, code, expires_at, used_at, created_at')
+        .select('id, code, expires_at, used_at, created_at, school:schools(ad)')
         .eq('created_by', teacherId)
         .order('created_at', { ascending: false })
         .limit(12);
 
       if (error) throw error;
-      setInvites((data ?? []) as TeacherInviteRow[]);
+      setInvites(
+        (data ?? []).map(({ school, ...satir }) => ({
+          ...satir,
+          kurum: (Array.isArray(school) ? school[0] : school)?.ad ?? null,
+        })) as TeacherInviteRow[]
+      );
     } catch (err) {
       const msg =
         err instanceof Error ? err.message : 'Davet kodları yüklenemedi.';
@@ -429,13 +439,23 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
     }
   };
 
+  // Tek kurumu olan öğretmene hangisi diye sorulmaz
+  const davetKurumu =
+    davetHedefi !== 'KENDI'
+      ? null
+      : myKurumlar.length === 1
+        ? myKurumlar[0]
+        : (myKurumlar.find((k) => k.id === davetKurumId) ?? null);
+  const davetHazir = davetHedefi === 'BASKA' || davetKurumu !== null;
+
   const handleCreateTeacherInvite = async () => {
-    if (!supabase) return;
+    if (!supabase || !davetHazir) return;
     setCreatingInvite(true);
     setFeedback(null);
     try {
       const { data, error } = await supabase.rpc('create_teacher_invite', {
         p_hours: inviteHours,
+        p_school_id: davetKurumu?.id ?? null,
       });
       if (error) throw error;
 
@@ -446,8 +466,11 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
 
       setFeedback({
         type: 'ok',
-        text: `Tek kullanımlık davet kodu üretildi: ${res.code}`,
+        text: `Tek kullanımlık davet kodu üretildi: ${res.code}${
+          davetKurumu ? ` (${davetKurumu.ad})` : ''
+        }`,
       });
+      setDavetHedefi(null);
       await loadTeacherInvites();
     } catch (err) {
       setFeedback({
@@ -1430,6 +1453,76 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
                 kayıt olurken doğrudan onaylanır.
               </p>
 
+              <fieldset className="space-y-2">
+                <legend className="text-xs font-extrabold text-slate-800 mb-2">
+                  Kodu kendi kurumundaki bir öğretmenle mi paylaşacaksın?
+                </legend>
+                {[
+                  {
+                    deger: 'KENDI' as const,
+                    ad: 'Evet, kendi kurumumda çalışıyor',
+                    aciklama:
+                      myKurumlar.length === 0
+                        ? 'Önce Sınıflarım sekmesinden kurumunu ekle.'
+                        : myKurumlar.length === 1
+                          ? `${myKurumlar[0].ad} koda eklenir; öğretmen yalnızca onaylar.`
+                          : 'Kurum koda eklenir; öğretmen yalnızca onaylar.',
+                  },
+                  {
+                    deger: 'BASKA' as const,
+                    ad: 'Hayır, başka bir kurumda',
+                    aciklama: 'Öğretmen kurumunu ilk girişte kendisi seçer.',
+                  },
+                ].map((s) => {
+                  const kapali = s.deger === 'KENDI' && myKurumlar.length === 0;
+                  return (
+                    <React.Fragment key={s.deger}>
+                    <label
+                      className={`flex items-start gap-2.5 p-3 rounded-xl border ${
+                        kapali
+                          ? 'opacity-55 border-slate-200'
+                          : davetHedefi === s.deger
+                            ? 'border-amber-500 bg-amber-50 cursor-pointer'
+                            : 'border-slate-200 hover:border-slate-300 cursor-pointer'
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="davet-hedefi"
+                        disabled={kapali}
+                        checked={davetHedefi === s.deger}
+                        onChange={() => setDavetHedefi(s.deger)}
+                        className="mt-0.5 accent-amber-600"
+                      />
+                      <span>
+                        <span className="block text-xs font-bold text-slate-900">
+                          {s.ad}
+                        </span>
+                        <span className="block text-[11px] text-slate-600 mt-0.5">
+                          {s.aciklama}
+                        </span>
+                      </span>
+                    </label>
+                    {s.deger === 'KENDI' && davetHedefi === 'KENDI' && myKurumlar.length > 1 && (
+                      <select
+                        aria-label="Öğretmenin çalıştığı kurum"
+                        value={davetKurumId}
+                        onChange={(e) => setDavetKurumId(e.target.value)}
+                        className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-800"
+                      >
+                        <option value="">Hangi kurumun?</option>
+                        {myKurumlar.map((k) => (
+                          <option key={k.id} value={k.id}>
+                            {k.ad}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                    </React.Fragment>
+                  );
+                })}
+              </fieldset>
+
               <div className="flex items-center gap-2">
                 <select
                   value={inviteHours}
@@ -1442,7 +1535,7 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
                 </select>
                 <button
                   type="button"
-                  disabled={creatingInvite}
+                  disabled={creatingInvite || !davetHazir}
                   onClick={handleCreateTeacherInvite}
                   className="flex-1 px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-slate-950 text-xs font-black cursor-pointer transition-colors"
                 >
@@ -1508,6 +1601,11 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
                                 ? `Kullanım: ${formatInviteDate(inv.used_at)}`
                                 : `Son geçerlilik: ${formatInviteDate(inv.expires_at)}`}
                             </p>
+                            {inv.kurum && (
+                              <p className="text-[10px] font-semibold text-indigo-700 mt-0.5">
+                                {inv.kurum}
+                              </p>
+                            )}
                           </div>
 
                           {isActive && (

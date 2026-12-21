@@ -290,6 +290,7 @@ function App() {
       <KurumlarimEkrani
         key={userId}
         kurumlar={kurum.kurumlar}
+        davet={kurum.davet}
         onTamam={kurum.tamamla}
         onSignOut={signOut}
       />

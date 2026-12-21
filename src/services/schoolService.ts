@@ -84,6 +84,27 @@ export async function completeMySchool(
   return data as School;
 }
 
+/** Kullanılan davet kodunun kurumu; davet eden öğretmenin adıyla */
+export interface DavetKurumu extends School {
+  davet_eden: string | null;
+}
+
+/** Davet koduna bağlı, henüz onaylanmamış kurum; yoksa null. */
+export async function fetchDavetKurumu(): Promise<DavetKurumu | null> {
+  if (!supabase) return null;
+  const { data, error } = await supabase.rpc('davet_kurumum');
+  if (error) throw error;
+  return (data as DavetKurumu | null) ?? null;
+}
+
+/** Davet kodundaki kurumu öğretmenin kurumlarına ekler. */
+export async function davetKurumunuOnayla(): Promise<School> {
+  if (!supabase) throw new Error('Supabase bağlantısı hazır değil.');
+  const { data, error } = await supabase.rpc('davet_kurumumu_onayla');
+  if (error) throw error;
+  return data as School;
+}
+
 /** Kurumu öğretmenin listesinden çıkarır (bağlı sınıfı varsa sunucu reddeder). */
 export async function removeMySchool(schoolId: string): Promise<void> {
   if (!supabase) throw new Error('Supabase bağlantısı hazır değil.');

@@ -2,6 +2,9 @@ import React, { useState } from 'react';
 import {
   addMySchool,
   completeMySchool,
+  davetKurumunuOnayla,
+  kurumHataMetni,
+  type DavetKurumu,
   type School,
 } from '../services/schoolService';
 import { KurumFormu } from './KurumFormu';
@@ -9,6 +12,8 @@ import { Logo } from './Logo';
 
 interface KurumlarimEkraniProps {
   kurumlar: School[];
+  /** Davet kodunun kurumu varsa öğretmenden yalnızca onay istenir */
+  davet?: DavetKurumu | null;
   onTamam: () => void;
   onSignOut: () => Promise<void>;
 }
@@ -19,16 +24,31 @@ interface KurumlarimEkraniProps {
  */
 export const KurumlarimEkrani: React.FC<KurumlarimEkraniProps> = ({
   kurumlar: ilkKurumlar,
+  davet = null,
   onTamam,
   onSignOut,
 }) => {
   const [kurumlar, setKurumlar] = useState<School[]>(ilkKurumlar);
-  const [mod, setMod] = useState<'LISTE' | 'EKLE' | string>(
-    ilkKurumlar.length === 0 ? 'EKLE' : 'LISTE'
+  const [mod, setMod] = useState<'ONAY' | 'LISTE' | 'EKLE' | string>(
+    ilkKurumlar.length > 0 ? 'LISTE' : davet ? 'ONAY' : 'EKLE'
   );
+  const [onaylaniyor, setOnaylaniyor] = useState<boolean>(false);
+  const [onayHatasi, setOnayHatasi] = useState<string | null>(null);
+
+  const davetiOnayla = async () => {
+    setOnaylaniyor(true);
+    setOnayHatasi(null);
+    try {
+      await davetKurumunuOnayla();
+      onTamam();
+    } catch (err) {
+      setOnayHatasi(kurumHataMetni(err));
+      setOnaylaniyor(false);
+    }
+  };
 
   const kodsuzVar = kurumlar.some((k) => k.tur === 'OKUL' && !k.kurum_kodu);
-  const tamamlanan = mod !== 'LISTE' && mod !== 'EKLE'
+  const tamamlanan = mod !== 'ONAY' && mod !== 'LISTE' && mod !== 'EKLE'
     ? kurumlar.find((k) => k.id === mod) ?? null
     : null;
 
@@ -44,13 +64,51 @@ export const KurumlarimEkrani: React.FC<KurumlarimEkraniProps> = ({
       <div className="w-full max-w-md bg-white rounded-2xl shadow-xl border border-slate-200 p-6 space-y-4">
         <div className="text-center space-y-1.5">
           <Logo className="w-20 h-20 mx-auto" />
-          <h1 className="text-lg font-extrabold text-slate-900">Kurumlarınız</h1>
+          <h1 className="text-lg font-extrabold text-slate-900">
+            {mod === 'ONAY' ? 'Bu kurumda mı çalışıyorsunuz?' : 'Kurumlarınız'}
+          </h1>
           <p className="text-sm text-slate-600 leading-relaxed">
-            Çalıştığınız okul, kurs ya da çalışma salonlarını ekleyin. Her
-            sınıfı açarken hangi kurum adına açtığınızı seçeceksiniz; o sınıfa
-            katılan öğrenciler o kurumun öğrencisi sayılır.
+            {mod === 'ONAY'
+              ? `${davet?.davet_eden ?? 'Meslektaşınız'} sizi aynı kurumdan bir öğretmen olarak davet etti.`
+              : 'Çalıştığınız okul, kurs ya da çalışma salonlarını ekleyin. Her sınıfı açarken hangi kurum adına açtığınızı seçeceksiniz; o sınıfa katılan öğrenciler o kurumun öğrencisi sayılır.'}
           </p>
         </div>
+
+        {mod === 'ONAY' && davet && (
+          <div className="space-y-3">
+            <div className="p-4 rounded-xl border border-indigo-200 bg-indigo-50 text-center">
+              <p className="text-base font-extrabold text-slate-900">{davet.ad}</p>
+              <p className="text-xs text-slate-600 mt-0.5">
+                {davet.ilce} / {davet.il}
+                {davet.kurum_kodu ? ` • Kod ${davet.kurum_kodu}` : ''}
+              </p>
+            </div>
+            {onayHatasi && (
+              <p
+                role="alert"
+                className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs font-bold text-rose-700"
+              >
+                {onayHatasi}
+              </p>
+            )}
+            <button
+              type="button"
+              disabled={onaylaniyor}
+              onClick={() => void davetiOnayla()}
+              className="w-full py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 text-white text-sm font-extrabold cursor-pointer transition-colors"
+            >
+              {onaylaniyor ? 'Kaydediliyor...' : 'Evet, burada çalışıyorum'}
+            </button>
+            <button
+              type="button"
+              disabled={onaylaniyor}
+              onClick={() => setMod('EKLE')}
+              className="w-full py-2.5 rounded-xl border border-slate-300 text-slate-700 text-sm font-bold cursor-pointer hover:bg-slate-50"
+            >
+              Hayır, başka bir kurumda çalışıyorum
+            </button>
+          </div>
+        )}
 
         {kurumlar.length > 0 && mod === 'LISTE' && (
           <ul className="space-y-2">
@@ -96,7 +154,13 @@ export const KurumlarimEkrani: React.FC<KurumlarimEkraniProps> = ({
               yerlestir(await addMySchool(g));
               setMod('LISTE');
             }}
-            onVazgec={kurumlar.length > 0 ? () => setMod('LISTE') : undefined}
+            onVazgec={
+              kurumlar.length > 0
+                ? () => setMod('LISTE')
+                : davet
+                  ? () => setMod('ONAY')
+                  : undefined
+            }
           />
         )}
 
