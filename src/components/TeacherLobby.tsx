@@ -32,7 +32,6 @@ import type {
   SchoolClassroom,
 } from '../types/classroom';
 import type { Exam, ExamStatus } from '../types/exam';
-import { whatsappDuyurusu } from '../utils/sinavDuyurusu';
 import { serverNow } from '../lib/serverClock';
 import {
   formatScheduleWindow,
@@ -42,6 +41,7 @@ import {
 } from '../utils/examSchedule';
 import { ExamAttendanceDrawer } from './ExamAttendanceDrawer';
 import { ExamWizard } from './ExamWizard';
+import { SinavMesajiPenceresi } from './SinavMesajiPenceresi';
 import { SinavOnerisiEkrani } from './SinavOnerisi';
 import { KurumFormu } from './KurumFormu';
 import {
@@ -191,6 +191,9 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
       iptal = true;
     };
   }, [teacherId, kurumSurumu]);
+
+  // WhatsApp mesajı penceresi: karttaki düğmeyle ya da sınav oluşunca açılır
+  const [mesajSinavId, setMesajSinavId] = useState<string | null>(null);
 
   // Yöneticinin bu öğretmen için hazırladığı sınavlar: girişte kendiliğinden
   // açılır, "Sonra bakarım" denirse üstteki şeritten yeniden açılabilir
@@ -632,7 +635,10 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
       text: `Yeni sınav (${questionCount} soru) yayınlandı, sınav kodu hazır.`,
     });
     await onExamsChanged(examId);
+    setMesajSinavId(examId);
   };
+
+  const mesajSinavi = visibleExams.find((ex) => ex.id === mesajSinavId) ?? null;
 
   return (
     <div className="max-w-7xl mx-auto p-5 sm:p-6 space-y-5">
@@ -719,6 +725,18 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
           yayinla={oneriyiYayinla}
           onKapat={() => setAcikOneriId(null)}
           onBitti={(examId) => void handleOneriBitti(examId)}
+        />
+      )}
+
+      {mesajSinavi && (
+        <SinavMesajiPenceresi
+          key={mesajSinavi.id}
+          sinav={mesajSinavi}
+          siniflar={getAssignedClassIds(mesajSinavi)
+            .map((cid) => roomNameMap.get(cid))
+            .filter((c) => c !== undefined)
+            .map((c) => ({ ad: c.name, kod: c.invite_code }))}
+          onKapat={() => setMesajSinavId(null)}
         />
       )}
 
@@ -810,10 +828,8 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
               const guestCount = ex.guest_count ?? 0;
               const totalCount = officialCount + guestCount;
               const isCopied = copiedKey === `exam-${ex.id}`;
-              const duyuruVar =
-                status === 'PUBLISHED' &&
-                scheduleState.phase === 'UPCOMING' &&
-                Boolean(ex.starts_at && ex.duration_minutes);
+              const mesajVar =
+                status === 'PUBLISHED' && scheduleState.phase !== 'ENDED';
 
               return (
                 <div
@@ -966,31 +982,6 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
                     </div>
                   </div>
 
-                  {duyuruVar && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        handleCopy(
-                          `duyuru-${ex.id}`,
-                          whatsappDuyurusu({
-                            baslik: ex.title,
-                            baslangicIso: ex.starts_at!,
-                            sureDakika: ex.duration_minutes!,
-                            siniflar: assignedIds
-                              .map((cid) => roomNameMap.get(cid))
-                              .filter((c) => c !== undefined)
-                              .map((c) => ({ ad: c.name, kod: c.invite_code })),
-                          })
-                        )
-                      }
-                      className="w-full px-3 py-2 rounded-lg border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 text-[11px] font-bold cursor-pointer transition-colors"
-                    >
-                      {copiedKey === `duyuru-${ex.id}`
-                        ? '✓ Mesaj kopyalandı'
-                        : 'WhatsApp mesajını kopyala'}
-                    </button>
-                  )}
-
                   {/* ALT KOMPAKT BUTON SATIRI */}
                   <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-1.5">
                     <button
@@ -1025,6 +1016,16 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
                       Analizi Aç{totalCount > 0 ? ` (${totalCount})` : ''}
                     </button>
                   </div>
+
+                  {mesajVar && (
+                    <button
+                      type="button"
+                      onClick={() => setMesajSinavId(ex.id)}
+                      className="w-full px-3 py-2 rounded-lg border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 text-[11px] font-bold cursor-pointer transition-colors"
+                    >
+                      WhatsApp mesajını gör
+                    </button>
+                  )}
                 </div>
               );
             })}

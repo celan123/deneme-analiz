@@ -533,3 +533,37 @@ export async function createExamFromAgentJson(params: {
 
   return examId;
 }
+
+/** "2. Öğrenme Alanı: Evimiz Dünya" → "Evimiz Dünya" */
+const uniteAdi = (unite: string) => unite.replace(/^[^:]*\d[^:]*:\s*/, '');
+
+/**
+ * Sınav duyurusu için soru sayısı ve konular: tek dersli sınavda ünite adları,
+ * çok dersli denemede ders adları.
+ */
+export async function sinavDuyuruBilgisi(
+  examId: string
+): Promise<{ soruSayisi: number; konular: string }> {
+  if (!supabase) return { soruSayisi: 0, konular: '' };
+  const { data, error } = await supabase
+    .from('exam_questions')
+    .select('question_number, question:question_pool(subject, unit)')
+    .eq('exam_id', examId)
+    .order('question_number', { ascending: true });
+  if (error) throw error;
+
+  const sorular = (data ?? []).map((r) =>
+    Array.isArray(r.question) ? r.question[0] : r.question
+  );
+  const dersler = [...new Set(sorular.map((q) => q?.subject).filter(Boolean))];
+  const uniteler = [
+    ...new Set(sorular.map((q) => q?.unit).filter(Boolean) as string[]),
+  ].sort((a, b) => a.localeCompare(b, 'tr', { numeric: true }));
+  const konular =
+    dersler.length > 1
+      ? dersler.join(', ')
+      : uniteler.length <= 6
+        ? uniteler.map(uniteAdi).join(', ')
+        : '';
+  return { soruSayisi: sorular.length, konular };
+}

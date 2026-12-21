@@ -48,35 +48,90 @@ export function trGunAy(iso: string): string {
 
 export const trSaat = (iso: string) => trYerelDeger(iso).slice(11).replace(':', '.');
 
-export interface SinavDuyurusu {
+/** Bu süreden az kalınca bildirim yerine hatırlatma hazırlanır */
+const HATIRLATMA_MS = 60 * 60_000;
+
+export interface SinavMesajBilgisi {
   baslik: string;
-  baslangicIso: string;
-  sureDakika: number;
+  /** null: sınavın saati yok, her zaman açık */
+  baslangicIso: string | null;
+  bitisIso?: string | null;
+  sureDakika?: number | null;
   soruSayisi?: number;
   konular?: string;
   siniflar: { ad: string; kod: string }[];
 }
 
-/** Öğretmenin sınıf WhatsApp grubunda paylaşacağı hazır mesaj */
-export function whatsappDuyurusu(s: SinavDuyurusu): string {
-  const satirlar = [
-    `📝 *${s.baslik}*`,
-    '',
-    `📅 ${trGunAdi(s.baslangicIso)}, saat *${trSaat(s.baslangicIso)}*`,
-    `⏱️ ${s.soruSayisi ? `${s.soruSayisi} soru, ` : ''}${s.sureDakika} dakika`,
-  ];
-  if (s.konular) satirlar.push(`📚 Konular: ${s.konular}`);
-  satirlar.push(
-    '',
-    '*Nasıl girilir?*',
-    '1. armalig.com adresinden hesabınıza giriş yapın.',
-    '2. Sınavı açıp bekleme ekranında kalın; sınav saatinde sorular açılır.',
-    '3. Lütfen sınavdan 10 dakika önce hazır olun.'
-  );
+export type SinavMesajTuru = 'BILDIRIM' | 'HATIRLATMA' | 'BASLADI';
+
+export function sinavMesajTuru(
+  baslangicIso: string | null,
+  simdiMs: number
+): SinavMesajTuru {
+  if (!baslangicIso) return 'BILDIRIM';
+  const kalan = new Date(baslangicIso).getTime() - simdiMs;
+  if (kalan <= 0) return 'BASLADI';
+  return kalan < HATIRLATMA_MS ? 'HATIRLATMA' : 'BILDIRIM';
+}
+
+/**
+ * Öğretmenin sınıf WhatsApp grubunda paylaşacağı hazır mesaj: sınavdan önce
+ * bildirim, bir saatten az kalınca hatırlatma, sınav sürerken "sınav başladı".
+ */
+export function sinavMesaji(
+  s: SinavMesajBilgisi,
+  simdiMs: number
+): { tur: SinavMesajTuru; metin: string } {
+  const tur = sinavMesajTuru(s.baslangicIso, simdiMs);
+  const saat = s.baslangicIso ? trSaat(s.baslangicIso) : '';
+  const olcu = [
+    s.soruSayisi ? `${s.soruSayisi} soru` : '',
+    s.sureDakika ? `${s.sureDakika} dakika` : '',
+  ]
+    .filter(Boolean)
+    .join(', ');
+  const satirlar: string[] = [];
+
+  if (tur === 'HATIRLATMA') {
+    satirlar.push('⏰ *Sınava az kaldı!*', '', `📝 ${s.baslik}`, `🕗 Saat *${saat}*`);
+    if (olcu) satirlar.push(`⏱️ ${olcu}`);
+    satirlar.push(
+      '',
+      'Şimdi armalig.com adresine girin, sınavı açıp bekleme ekranında kalın. Sorular sınav saatinde açılacak.',
+      '🔋 Telefonunuzun şarjını ve internetinizi kontrol edin.'
+    );
+  } else if (tur === 'BASLADI') {
+    satirlar.push('🔔 *Sınav başladı!*', '', `📝 ${s.baslik}`);
+    if (s.bitisIso) satirlar.push(`🕗 Bitiş saati: *${trSaat(s.bitisIso)}*`);
+    satirlar.push('', 'Henüz girmeyenler armalig.com adresinden hemen girebilir.');
+  } else {
+    satirlar.push(`📝 *${s.baslik}*`, '');
+    satirlar.push(
+      s.baslangicIso
+        ? `📅 ${trGunAdi(s.baslangicIso)}, saat *${saat}*`
+        : '📅 Sınav açık, istediğiniz zaman girebilirsiniz.'
+    );
+    if (olcu) satirlar.push(`⏱️ ${olcu}`);
+    if (s.konular) satirlar.push(`📚 Konular: ${s.konular}`);
+    satirlar.push(
+      '',
+      '*Nasıl girilir?*',
+      '1. armalig.com adresinden hesabınıza giriş yapın.'
+    );
+    if (s.baslangicIso) {
+      satirlar.push(
+        '2. Sınavı açıp bekleme ekranında kalın; sınav saatinde sorular açılır.',
+        '3. Lütfen sınavdan 10 dakika önce hazır olun.'
+      );
+    } else {
+      satirlar.push('2. Listeden sınavı açıp başlayın.');
+    }
+  }
+
   if (s.siniflar.length > 0) {
     satirlar.push('', 'Sınıfa henüz katılmadıysanız sınıf kodunuz:');
     for (const c of s.siniflar) satirlar.push(`• ${c.ad}: *${c.kod}*`);
   }
   satirlar.push('', 'Hepinize başarılar! 🌟');
-  return satirlar.join('\n');
+  return { tur, metin: satirlar.join('\n') };
 }

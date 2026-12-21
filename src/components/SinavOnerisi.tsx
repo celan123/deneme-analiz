@@ -3,12 +3,12 @@ import type { OneriYayini, SinavOnerisi } from '../services/sinavOnerisiService'
 import type { PoolQuestion } from '../types/exam';
 import {
   onerilenBaslangic,
+  sinavMesaji,
   trGunAdi,
   trGunAy,
   trSaat,
   trYerelDeger,
   trYerelDegerdenIso,
-  whatsappDuyurusu,
 } from '../utils/sinavDuyurusu';
 import { CicekBuketi } from './CicekBuketi';
 import { KokluMetin } from './KokluMetin';
@@ -185,17 +185,20 @@ export const SinavOnerisiEkrani: React.FC<SinavOnerisiEkraniProps> = ({
         );
       }
       setDuyuru(
-        whatsappDuyurusu({
-          baslik: tamBaslik,
-          baslangicIso,
-          sureDakika: sureSayi,
-          soruSayisi: secili.length,
-          konular: oneri.konular,
-          siniflar: seciliSiniflar.map((c) => ({
-            ad: c.name,
-            kod: c.invite_code,
-          })),
-        })
+        sinavMesaji(
+          {
+            baslik: tamBaslik,
+            baslangicIso,
+            sureDakika: sureSayi,
+            soruSayisi: secili.length,
+            konular: oneri.konular,
+            siniflar: seciliSiniflar.map((c) => ({
+              ad: c.name,
+              kod: c.invite_code,
+            })),
+          },
+          simdi()
+        ).metin
       );
       git('BITTI');
     } catch (err) {
@@ -226,7 +229,7 @@ export const SinavOnerisiEkrani: React.FC<SinavOnerisiEkraniProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label="Size hazırlanan sınav"
-      className="fixed inset-0 z-50 bg-slate-900/60 flex items-stretch sm:items-center justify-center sm:p-5"
+      className="fixed inset-0 z-50 m-0! bg-slate-900/60 flex items-stretch sm:items-center justify-center sm:p-5"
     >
       <div className="w-full max-w-2xl sm:max-h-[92vh] bg-white sm:rounded-3xl shadow-2xl flex flex-col overflow-hidden">
         {oneri.onizleme && (
