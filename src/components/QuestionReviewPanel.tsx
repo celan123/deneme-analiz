@@ -14,9 +14,8 @@ import {
 } from '../services/questionReviewService';
 import type { UserProfile } from '../types/auth';
 import type { ValidOption } from '../types/exam';
-import { FormattedQuestionText } from './FormattedQuestionText';
+import { SoruGovdesi } from './SoruGovdesi';
 import { Logo } from './Logo';
-import { SvgPreview } from './SvgPreview';
 import { OptionContent } from './OptionContent';
 import { OptionsLayout } from './OptionsLayout';
 import { Gul, GulKarsilama } from './GulKarsilama';
@@ -590,14 +589,13 @@ export const QuestionReviewPanel: React.FC<QuestionReviewPanelProps> = ({
 
             {/* ÖĞRENCİ GÖRÜNÜMÜ (SORU + SVG + ŞIKLAR) */}
             <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-4 shadow-xs">
-              <SvgPreview svgCode={currentQuestion.svg_code} />
-
-              <FormattedQuestionText
+              <SoruGovdesi
                 key={currentQuestion.id}
-                text={
+                metin={
                   currentQuestion.question_text ?? currentQuestion.outcome_title
                 }
-                className="text-sm sm:text-base font-semibold text-slate-900 leading-relaxed"
+                svgKodu={currentQuestion.svg_code}
+                className="text-sm sm:text-base text-slate-900 leading-relaxed"
               />
 
               <OptionsLayout

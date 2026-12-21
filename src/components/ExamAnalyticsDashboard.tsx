@@ -11,9 +11,9 @@ import {
   analyzeOutcomes,
   calculateQuestionCorrelations,
 } from '../utils/examAnalyzer';
+import { SoruGovdesi } from './SoruGovdesi';
 import { StudentReportCard } from './StudentReportCard';
 import { ExamLeaderboardPanel } from './ExamLeaderboardPanel';
-import { SvgPreview } from './SvgPreview';
 import { TelemetryPanel } from './TelemetryPanel';
 import { KokluMetin } from './KokluMetin';
 
@@ -774,12 +774,12 @@ export const ExamAnalyticsDashboard: React.FC<ExamAnalyticsDashboardProps> = ({
                       Soru Metni, Görsel ve Adım Adım Çözümü Göster
                     </summary>
                     <div className="mt-4 space-y-3 border-t border-slate-200 pt-3">
-                      <SvgPreview svgCode={questionObj.svg_code} />
-                      {questionObj.question_text && (
-                        <p className="text-slate-800 font-medium leading-relaxed whitespace-pre-line">
-                          <KokluMetin text={questionObj.question_text} />
-                        </p>
-                      )}
+                      <SoruGovdesi
+                        metin={questionObj.question_text ?? ''}
+                        svgKodu={questionObj.svg_code}
+                        className="text-slate-800 leading-relaxed"
+                        aralik="space-y-3"
+                      />
                       {questionObj.solution && (
                         <div className="p-3.5 rounded-lg bg-emerald-50/80 border border-emerald-200 text-emerald-950 leading-relaxed">
                           <span className="font-extrabold block mb-1">

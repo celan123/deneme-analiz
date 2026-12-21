@@ -17,7 +17,6 @@ import {
 import { fetchStudentCompletedExams } from '../services/examService';
 import { fetchStudentClassrooms } from '../services/classroomService';
 import { createStudentRecordId } from '../utils/studentId';
-import { FormattedQuestionText } from './FormattedQuestionText';
 import type { UserProfile } from '../types/auth';
 import type {
   Exam,
@@ -39,9 +38,9 @@ import {
   QuestionDrawingArea,
   type DrawingStroke,
 } from './QuestionDrawingArea';
+import { SoruGovdesi } from './SoruGovdesi';
 import { StudentPostExamReport } from './StudentPostExamReport';
 import { ResultsPendingCard } from './ResultsPendingCard';
-import { SvgPreview } from './SvgPreview';
 import { OptionContent } from './OptionContent';
 import { OptionsLayout } from './OptionsLayout';
 
@@ -1892,17 +1891,14 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
                 }))
               }
             >
-              <div className="space-y-4">
-                <SvgPreview svgCode={currentQuestion.svg_code} />
-
-                <div className="text-base sm:text-lg font-semibold text-slate-900 leading-relaxed whitespace-pre-line">
-                  <FormattedQuestionText
-  key={currentQuestion.id}
-  text={currentQuestion.question_text ?? currentQuestion.outcome_title}
-  className="text-base sm:text-lg font-semibold text-slate-900 leading-relaxed"
-/>
-                </div>
-              </div>
+              <SoruGovdesi
+                key={currentQuestion.id}
+                metin={
+                  currentQuestion.question_text ?? currentQuestion.outcome_title
+                }
+                svgKodu={currentQuestion.svg_code}
+                className="text-base sm:text-lg text-slate-900 leading-relaxed"
+              />
             </QuestionDrawingArea>
 
             <OptionsLayout

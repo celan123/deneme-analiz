@@ -40,7 +40,7 @@ export const SvgPreview: React.FC<SvgPreviewProps> = ({ svgCode }) => {
   if (!safeSvg) return null;
 
   return (
-    <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 overflow-x-auto">
+    <div className="py-1 bg-white overflow-x-auto">
       {/* Flex yerine block + sabit max-width: viewBox'lu SVG'lerin 0px'e çökmesini engeller */}
       <div
         className="w-full max-w-[480px] mx-auto [&>svg]:block [&>svg]:w-full [&>svg]:h-auto"

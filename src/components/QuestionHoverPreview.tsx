@@ -1,7 +1,6 @@
 import React, { useMemo } from 'react';
 import type { PoolQuestion, ValidOption } from '../types/exam';
-import { KokluMetin } from './KokluMetin';
-import { SvgPreview } from './SvgPreview';
+import { SoruGovdesi } from './SoruGovdesi';
 import { OptionContent } from './OptionContent';
 import { OptionsLayout } from './OptionsLayout';
 
@@ -54,17 +53,13 @@ export const QuestionHoverPreview: React.FC<QuestionHoverPreviewProps> = ({
           </span>
         </div>
 
-        {/* SVG GÖRSEL (YÜKSEK GÖRSELLERİN ŞIKLARI TAŞIRMAMASI İÇİN SINIRLI) */}
-        {question.svg_code && (
-          <div className="[&_svg]:max-h-[210px] [&_svg]:w-auto [&_svg]:mx-auto">
-            <SvgPreview svgCode={question.svg_code} />
-          </div>
-        )}
-
-        {/* SORU KÖKÜ */}
-        <div className="text-base font-semibold text-slate-900 leading-relaxed whitespace-pre-line">
-          <KokluMetin text={question.question_text ?? question.outcome_title} />
-        </div>
+        {/* SORU GÖVDESİ (YÜKSEK GÖRSELLERİN ŞIKLARI TAŞIRMAMASI İÇİN SINIRLI) */}
+        <SoruGovdesi
+          metin={question.question_text ?? question.outcome_title}
+          svgKodu={question.svg_code}
+          className="text-base text-slate-900 leading-relaxed"
+          gorselClassName="[&_svg]:max-h-[210px] [&_svg]:w-auto [&_svg]:mx-auto"
+        />
 
         {/* ŞIKLAR */}
         <OptionsLayout

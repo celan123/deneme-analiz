@@ -19,6 +19,12 @@ import {
   fetchMySchools,
   type School,
 } from '../services/schoolService';
+import {
+  bekleyenOneriler,
+  oneriyiYayinla,
+  type SinavOnerisi,
+} from '../services/sinavOnerisiService';
+import { fetchPoolQuestionsByIds } from '../services/examWizardService';
 import type { SmartboardPayload } from '../services/smartboardService';
 import type {
   ClassroomTeacher,
@@ -26,6 +32,8 @@ import type {
   SchoolClassroom,
 } from '../types/classroom';
 import type { Exam, ExamStatus } from '../types/exam';
+import { whatsappDuyurusu } from '../utils/sinavDuyurusu';
+import { serverNow } from '../lib/serverClock';
 import {
   formatScheduleWindow,
   fromDatetimeLocalValue,
@@ -34,6 +42,7 @@ import {
 } from '../utils/examSchedule';
 import { ExamAttendanceDrawer } from './ExamAttendanceDrawer';
 import { ExamWizard } from './ExamWizard';
+import { SinavOnerisiEkrani } from './SinavOnerisi';
 import { KurumFormu } from './KurumFormu';
 import {
   KurumYonetimi,
@@ -182,6 +191,37 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
       iptal = true;
     };
   }, [teacherId, kurumSurumu]);
+
+  // Yöneticinin bu öğretmen için hazırladığı sınavlar: girişte kendiliğinden
+  // açılır, "Sonra bakarım" denirse üstteki şeritten yeniden açılabilir
+  const [oneriler, setOneriler] = useState<SinavOnerisi[]>([]);
+  const [acikOneriId, setAcikOneriId] = useState<string | null>(null);
+  const acikOneri = oneriler.find((o) => o.id === acikOneriId) ?? null;
+  useEffect(() => {
+    let iptal = false;
+    bekleyenOneriler(teacherId)
+      .then((liste) => {
+        if (iptal) return;
+        setOneriler(liste);
+        setAcikOneriId(liste[0]?.id ?? null);
+      })
+      .catch(() => {
+        /* öneri okunamazsa lobi olduğu gibi çalışır */
+      });
+    return () => {
+      iptal = true;
+    };
+  }, [teacherId]);
+
+  const handleOneriBitti = async (examId: string | null) => {
+    const biten = acikOneriId;
+    setAcikOneriId(null);
+    if (!examId) return; // önizleme: öneri listede kalır
+    setOneriler((onceki) => onceki.filter((o) => o.id !== biten));
+    setActiveTab('EXAMS');
+    setFeedback({ type: 'ok', text: 'Sınavınız yayınlandı.' });
+    await onExamsChanged(examId);
+  };
 
   // "+ Yeni Sınav Hazırla" çekmecesi
   const [showCreator, setShowCreator] = useState<boolean>(false);
@@ -650,6 +690,38 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
         </div>
       </header>
 
+      {/* HAZIR SINAV ÖNERİLERİ */}
+      {oneriler.map((o) => (
+        <div
+          key={o.id}
+          className="px-4 py-3 rounded-2xl border border-rose-200 bg-rose-50 flex flex-wrap items-center justify-between gap-3"
+        >
+          <p className="text-sm font-bold text-rose-950">
+            💐 {o.onizleme ? `Önizleme (${o.mesaj.hitap ?? 'öğretmen'}): ` : 'Sizin için hazırlandı: '}
+            {o.baslik}
+          </p>
+          <button
+            type="button"
+            onClick={() => setAcikOneriId(o.id)}
+            className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold cursor-pointer transition-colors"
+          >
+            Aç
+          </button>
+        </div>
+      ))}
+      {acikOneri && (
+        <SinavOnerisiEkrani
+          key={acikOneri.id}
+          oneri={acikOneri}
+          siniflar={classrooms}
+          simdi={serverNow}
+          sorulariGetir={fetchPoolQuestionsByIds}
+          yayinla={oneriyiYayinla}
+          onKapat={() => setAcikOneriId(null)}
+          onBitti={(examId) => void handleOneriBitti(examId)}
+        />
+      )}
+
       {/* BİLDİRİM */}
       {feedback && (
         <div
@@ -738,6 +810,10 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
               const guestCount = ex.guest_count ?? 0;
               const totalCount = officialCount + guestCount;
               const isCopied = copiedKey === `exam-${ex.id}`;
+              const duyuruVar =
+                status === 'PUBLISHED' &&
+                scheduleState.phase === 'UPCOMING' &&
+                Boolean(ex.starts_at && ex.duration_minutes);
 
               return (
                 <div
@@ -889,6 +965,31 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
                       )}
                     </div>
                   </div>
+
+                  {duyuruVar && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleCopy(
+                          `duyuru-${ex.id}`,
+                          whatsappDuyurusu({
+                            baslik: ex.title,
+                            baslangicIso: ex.starts_at!,
+                            sureDakika: ex.duration_minutes!,
+                            siniflar: assignedIds
+                              .map((cid) => roomNameMap.get(cid))
+                              .filter((c) => c !== undefined)
+                              .map((c) => ({ ad: c.name, kod: c.invite_code })),
+                          })
+                        )
+                      }
+                      className="w-full px-3 py-2 rounded-lg border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 text-[11px] font-bold cursor-pointer transition-colors"
+                    >
+                      {copiedKey === `duyuru-${ex.id}`
+                        ? '✓ Mesaj kopyalandı'
+                        : 'WhatsApp mesajını kopyala'}
+                    </button>
+                  )}
 
                   {/* ALT KOMPAKT BUTON SATIRI */}
                   <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-1.5">

@@ -5,8 +5,8 @@ import type {
   StudentAnswer,
 } from '../types/exam';
 import { calculateShadowRanking } from '../utils/shadowRanking';
+import { SoruGovdesi } from './SoruGovdesi';
 import { Logo } from './Logo';
-import { SvgPreview } from './SvgPreview';
 import { KokluMetin } from './KokluMetin';
 
 interface StudentPostExamReportProps {
@@ -569,12 +569,12 @@ export const StudentPostExamReport: React.FC<StudentPostExamReportProps> = ({
                       Soruyu ve Adım Adım Çözümü İncele
                     </summary>
                     <div className="mt-3 space-y-3 border-t border-slate-100 pt-3">
-                      <SvgPreview svgCode={item.question.svg_code} />
-                      {item.question.question_text && (
-                        <p className="text-slate-700 font-medium leading-relaxed whitespace-pre-line">
-                          <KokluMetin text={item.question.question_text} />
-                        </p>
-                      )}
+                      <SoruGovdesi
+                        metin={item.question.question_text ?? ''}
+                        svgKodu={item.question.svg_code}
+                        className="text-slate-700 leading-relaxed"
+                        aralik="space-y-3"
+                      />
                       {item.question.solution ? (
                         <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-950 leading-relaxed">
                           <span className="font-extrabold block mb-1">

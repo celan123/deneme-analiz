@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import type { ExamDataset, OptionChoice } from '../types/exam';
-import { SvgPreview } from './SvgPreview';
+import { SoruGovdesi } from './SoruGovdesi';
 import { KokluMetin } from './KokluMetin';
 
 interface StudentReportCardProps {
@@ -317,12 +317,12 @@ export const StudentReportCard: React.FC<StudentReportCardProps> = ({
                       Adım Adım Çözümü ve Soruyu İncele
                     </summary>
                     <div className="mt-3 space-y-3 border-t border-slate-100 pt-3">
-                      <SvgPreview svgCode={item.svgCode} />
-                      {item.questionText && (
-                        <p className="text-slate-700 leading-relaxed whitespace-pre-line">
-                          <KokluMetin text={item.questionText} />
-                        </p>
-                      )}
+                      <SoruGovdesi
+                        metin={item.questionText ?? ''}
+                        svgKodu={item.svgCode}
+                        className="text-slate-700 leading-relaxed"
+                        aralik="space-y-3"
+                      />
                       <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-950 leading-relaxed">
                         <span className="font-extrabold block mb-1">
                           Doğru Çözüm:

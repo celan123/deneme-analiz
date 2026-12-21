@@ -9,12 +9,11 @@ import {
   QuestionDrawingArea,
   type DrawingStroke,
 } from './QuestionDrawingArea';
+import { SoruGovdesi } from './SoruGovdesi';
 import { KokluMetin } from './KokluMetin';
 import { Logo } from './Logo';
-import { SvgPreview } from './SvgPreview';
 import { OptionContent } from './OptionContent';
 import { OptionsLayout } from './OptionsLayout';
-import { FormattedQuestionText } from './FormattedQuestionText';
 
 interface SmartboardModeViewProps {
   payload: SmartboardPayload;
@@ -323,21 +322,13 @@ export const SmartboardModeView: React.FC<SmartboardModeViewProps> = ({
                     </p>
                   )}
 
-                  {/* SORU SVG GÖRSELİ */}
-                  {currentQ.svg_code && (
-                    <div className="w-full min-w-0">
-                      <SvgPreview
-                        key={currentQ.id}
-                        svgCode={currentQ.svg_code}
-                      />
-                    </div>
-                  )}
-
-                  {/* SORU KÖKÜ */}
-                  <FormattedQuestionText
+                  {/* SORU GÖVDESİ */}
+                  <SoruGovdesi
                     key={currentQ.id}
-                    text={currentQ.question_text ?? ''}
-                    className="text-lg sm:text-xl font-semibold text-slate-900 leading-relaxed"
+                    metin={currentQ.question_text ?? ''}
+                    svgKodu={currentQ.svg_code}
+                    className="text-lg sm:text-xl text-slate-900 leading-relaxed"
+                    aralik="space-y-5"
                   />
 
                   {/* ŞIKLAR VE CEVAP DAĞILIMI (ÜZERİNE ÇİZİLEBİLİR / ELENEBİLİR) */}
