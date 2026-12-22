@@ -148,10 +148,14 @@ export const ExamAttendanceDrawer: React.FC<ExamAttendanceDrawerProps> = ({
   const endsAt = attendance ? attendance.endsAt : (exam.ends_at ?? null);
 
   const scheduleState = useMemo(() => {
-    if (startedEarly) {
-      return { phase: 'LIVE' as const, msUntilStart: 0, msUntilEnd: null };
-    }
-    return getExamScheduleState({ starts_at: startsAt, ends_at: endsAt }, nowMs);
+    const durum = getExamScheduleState(
+      { starts_at: startsAt, ends_at: endsAt },
+      nowMs
+    );
+    // Erken başlatılınca yeni saat gelene kadar "başlamadı" görünmesin
+    return startedEarly && durum.phase === 'UPCOMING'
+      ? { phase: 'LIVE' as const, msUntilStart: 0, msUntilEnd: null }
+      : durum;
   }, [startsAt, endsAt, nowMs, startedEarly]);
 
   const phase: Phase =

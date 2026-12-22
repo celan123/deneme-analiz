@@ -198,8 +198,13 @@ function App() {
     }
   }, [profile?.role]);
 
-  const loadExamsAndDataset = useCallback(async (preferredExamId?: string) => {
-    setLoading(true);
+  // sessiz: "yükleniyor" ekranına dönmeden arkada yeniler. Lobi ve yönetim
+  // paneli açık kalır; açık pencereleri, bildirimleri ve sekmeleri kaybolmaz
+  const loadExamsAndDataset = useCallback(async (
+    preferredExamId?: string,
+    sessiz = false
+  ) => {
+    if (!sessiz) setLoading(true);
     setDbError(null);
 
     if (!isSupabaseConfigured) {
@@ -690,7 +695,7 @@ function App() {
         <AdminPanel
           currentUserId={user?.id}
           onExamsChanged={(focusId) =>
-            loadExamsAndDataset(focusId ?? activeExamId)
+            loadExamsAndDataset(focusId ?? activeExamId, true)
           }
         />
       ) : isAdmin && viewMode === 'WHATSAPP' ? (
@@ -708,7 +713,7 @@ function App() {
           isAdmin={isAdmin}
           exams={exams}
           onExamsChanged={(focusId) =>
-            loadExamsAndDataset(focusId ?? activeExamId)
+            loadExamsAndDataset(focusId ?? activeExamId, true)
           }
           onOpenAnalytics={handleTeacherOpenAnalytics}
           onPreviewExam={handleTeacherPreviewExam}
