@@ -146,12 +146,15 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
 
   // Sınav Ayarları Modalı (Durum, Misafir, Çoklu Sınıf Atama, Zamanlı Pencere)
   const [settingsExam, setSettingsExam] = useState<Exam | null>(null);
+  const [draftTitle, setDraftTitle] = useState<string>('');
   const [draftStatus, setDraftStatus] = useState<ExamStatus>('PUBLISHED');
   const [draftAllowGuests, setDraftAllowGuests] = useState<boolean>(true);
   const [draftClassIds, setDraftClassIds] = useState<string[]>([]);
   const [draftStartsAt, setDraftStartsAt] = useState<string>('');
   const [draftEndsAt, setDraftEndsAt] = useState<string>('');
   const [savingSettings, setSavingSettings] = useState<boolean>(false);
+  // Pencerenin içinde gösterilir; sayfadaki bildirim pencerenin arkasında kalır
+  const [ayarHatasi, setAyarHatasi] = useState<string | null>(null);
 
   // Canlı Bekleme Odası / Katılım Yoklaması modalı
   const [attendanceExam, setAttendanceExam] = useState<Exam | null>(null);
@@ -492,6 +495,8 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
   // Sınav Ayarları Modalını aç / kaydet
   const openSettingsModal = (ex: Exam) => {
     setSettingsExam(ex);
+    setAyarHatasi(null);
+    setDraftTitle(ex.title);
     setDraftStatus((ex.status ?? 'PUBLISHED').toUpperCase() as ExamStatus);
     setDraftAllowGuests(ex.allow_guests ?? true);
     setDraftClassIds(getAssignedClassIds(ex));
@@ -510,39 +515,60 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
   const handleSaveAllExamSettings = async () => {
     if (!settingsExam) return;
 
-    const startsIso = fromDatetimeLocalValue(draftStartsAt);
-    const endsIso = fromDatetimeLocalValue(draftEndsAt);
-    if (startsIso && endsIso && new Date(endsIso) <= new Date(startsIso)) {
-      setFeedback({
-        type: 'err',
-        text: 'Bitiş saati başlangıç saatinden sonra olmalıdır.',
-      });
+    const ad = draftTitle.trim();
+    if (!ad) {
+      setAyarHatasi('Sınavın adını yaz.');
       return;
     }
 
+    const startsIso = fromDatetimeLocalValue(draftStartsAt);
+    const endsIso = fromDatetimeLocalValue(draftEndsAt);
+    if (startsIso && endsIso && new Date(endsIso) <= new Date(startsIso)) {
+      setAyarHatasi('Bitiş saati başlangıç saatinden sonra olmalıdır.');
+      return;
+    }
+
+    // Yalnızca değişen alanlar yazılır: adı düzeltmek, sayfa açıkken başka
+    // yerden güncellenmiş saati ya da sınıf atamasını eski hâline döndürmesin
+    const degisen: Parameters<typeof updateExamSettings>[1] = {};
+    if (ad !== settingsExam.title) degisen.title = ad;
+    if (draftStatus !== (settingsExam.status ?? 'PUBLISHED').toUpperCase()) {
+      degisen.status = draftStatus;
+    }
+    if (draftAllowGuests !== (settingsExam.allow_guests ?? true)) {
+      degisen.allow_guests = draftAllowGuests;
+    }
+    if (draftStartsAt !== toDatetimeLocalValue(settingsExam.starts_at)) {
+      degisen.starts_at = startsIso;
+    }
+    if (draftEndsAt !== toDatetimeLocalValue(settingsExam.ends_at)) {
+      degisen.ends_at = endsIso;
+    }
+    const eskiSiniflar = getAssignedClassIds(settingsExam);
+    const siniflarDegisti =
+      eskiSiniflar.length !== draftClassIds.length ||
+      draftClassIds.some((id) => !eskiSiniflar.includes(id));
+
     setSavingSettings(true);
+    setAyarHatasi(null);
     setFeedback(null);
     try {
-      await Promise.all([
-        updateExamSettings(settingsExam.id, {
-          status: draftStatus,
-          allow_guests: draftAllowGuests,
-          starts_at: startsIso,
-          ends_at: endsIso,
-        }),
-        setExamClassrooms(settingsExam.id, draftClassIds),
-      ]);
+      if (Object.keys(degisen).length > 0) {
+        await updateExamSettings(settingsExam.id, degisen);
+      }
+      if (siniflarDegisti) {
+        await setExamClassrooms(settingsExam.id, draftClassIds);
+      }
       setSettingsExam(null);
       setFeedback({
         type: 'ok',
-        text: `"${settingsExam.title}" sınav ayarları güncellendi.`,
+        text: `"${ad}" sınav ayarları güncellendi.`,
       });
       await onExamsChanged();
     } catch (err) {
-      setFeedback({
-        type: 'err',
-        text: err instanceof Error ? err.message : 'Ayarlar kaydedilemedi.',
-      });
+      setAyarHatasi(
+        err instanceof Error ? err.message : 'Ayarlar kaydedilemedi.'
+      );
     } finally {
       setSavingSettings(false);
     }
@@ -933,7 +959,7 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
                         {canManage && (
                           <button
                             type="button"
-                            title="Sınav ayarları (Sınıf ata, saat ayarla, durum)"
+                            title="Sınav ayarları (Ad, sınıf, saat, durum)"
                             onClick={() => openSettingsModal(ex)}
                             className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 hover:text-slate-900 text-[11px] font-bold cursor-pointer transition-colors"
                           >
@@ -1667,7 +1693,7 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
       )}
 
       {/* =================================================================== */}
-      {/* SINAV AYARLARI MODALI (SINIF ATAMA + SAAT + DURUM + MİSAFİR)        */}
+      {/* SINAV AYARLARI MODALI (AD + SINIF ATAMA + SAAT + DURUM + MİSAFİR)   */}
       {/* =================================================================== */}
       {settingsExam && (
         <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
@@ -1692,6 +1718,32 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
             </div>
 
             <div className="p-5 space-y-5 max-h-[75vh] overflow-y-auto">
+              {/* SINAV ADI */}
+              <div>
+                <label
+                  htmlFor="ayar-sinav-adi"
+                  className="block text-[11px] font-bold text-slate-600 uppercase mb-1"
+                >
+                  Sınav Adı
+                </label>
+                {/* Ad tek satırdır; telefonda sonu (çoğunlukla tarihi)
+                    kesilmesin diye alan iki satır yüksekliğinde */}
+                <textarea
+                  id="ayar-sinav-adi"
+                  rows={2}
+                  maxLength={120}
+                  value={draftTitle}
+                  onChange={(e) => {
+                    setDraftTitle(e.target.value.replace(/\s*\n\s*/g, ' '));
+                    setAyarHatasi(null);
+                  }}
+                  className="block w-full resize-none rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-bold leading-snug text-slate-900 focus:border-indigo-500 focus:outline-none"
+                />
+                <p className="mt-1 text-[11px] text-slate-500">
+                  Öğrenciler sınavı bu adla görür.
+                </p>
+              </div>
+
               {/* DURUM VE MİSAFİR */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
@@ -1830,6 +1882,15 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
                 </div>
               </div>
             </div>
+
+            {ayarHatasi && (
+              <p
+                role="alert"
+                className="mx-5 mb-3 px-3 py-2 rounded-xl bg-rose-50 border border-rose-200 text-xs font-bold text-rose-700"
+              >
+                {ayarHatasi}
+              </p>
+            )}
 
             <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2">
               <button

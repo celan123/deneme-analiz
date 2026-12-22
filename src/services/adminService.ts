@@ -383,6 +383,7 @@ export async function updateExamSettings(
   updates: Partial<
     Pick<
       Exam,
+      | 'title'
       | 'status'
       | 'allow_guests'
       | 'show_solutions_after_finish'
