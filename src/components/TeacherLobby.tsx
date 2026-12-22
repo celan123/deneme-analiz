@@ -39,8 +39,10 @@ import {
   getExamScheduleState,
   toDatetimeLocalValue,
 } from '../utils/examSchedule';
+import { sinifDavetMesaji } from '../utils/sinifDaveti';
 import { ExamAttendanceDrawer } from './ExamAttendanceDrawer';
 import { ExamWizard } from './ExamWizard';
+import { MesajPenceresi } from './MesajPenceresi';
 import { SinavMesajiPenceresi } from './SinavMesajiPenceresi';
 import { SinavOnerisiEkrani } from './SinavOnerisi';
 import { KurumFormu } from './KurumFormu';
@@ -51,6 +53,7 @@ import {
 } from './KurumYonetimi';
 import { SinifOgrenciListesi } from './SinifOgrenciListesi';
 import { SmartboardCodeModal } from './SmartboardCodeModal';
+import { WhatsappSimgesi } from './WhatsappSimgesi';
 
 interface TeacherLobbyProps {
   teacherId: string;
@@ -164,6 +167,10 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
   // Öğrenci listesi penceresi açık olan sınıf
   const [ogrenciListesiSinif, setOgrenciListesiSinif] =
     useState<ClassroomWithDetails | null>(null);
+  // WhatsApp davet mesajı penceresi açık olan sınıf
+  const [davetSinifi, setDavetSinifi] = useState<ClassroomWithDetails | null>(
+    null
+  );
 
   const [newClassName, setNewClassName] = useState<string>('');
   const [newGrade, setNewGrade] = useState<string>('5');
@@ -1343,16 +1350,25 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
                         </div>
                       ))}
 
-                    <div className="p-3 rounded-xl bg-slate-900 text-white flex items-center justify-between gap-2">
+                    <div className="p-3 rounded-xl bg-slate-900 text-white flex flex-wrap items-center justify-between gap-2">
                       <div>
                         <span className="text-[9px] font-bold uppercase tracking-widest text-indigo-300 block">
                           Sınıf Kodu
                         </span>
-                        <span className="font-mono text-lg font-black tracking-wider">
+                        <span className="font-mono text-lg font-black tracking-wider whitespace-nowrap">
                           {room.invite_code}
                         </span>
                       </div>
                       <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setDavetSinifi(room)}
+                          title="WhatsApp davet mesajı"
+                          aria-label={`${room.name} için WhatsApp davet mesajı`}
+                          className="w-8 h-8 shrink-0 rounded-lg bg-[#25D366] hover:bg-[#1ebe5a] text-white flex items-center justify-center cursor-pointer transition-colors"
+                        >
+                          <WhatsappSimgesi className="w-5 h-5" />
+                        </button>
                         <button
                           type="button"
                           onClick={() =>
@@ -1846,6 +1862,18 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
           canStart={canManageExam(attendanceExam)}
           onClose={() => setAttendanceExam(null)}
           onExamStartedEarly={() => onExamsChanged()}
+        />
+      )}
+
+      {davetSinifi && (
+        <MesajPenceresi
+          baslik={`${davetSinifi.name} için sınıf daveti`}
+          aciklama="Sınıfın WhatsApp grubunda paylaşabilirsiniz. Öğrenciler mesajdaki kodla bu sınıfa katılır."
+          metin={sinifDavetMesaji({
+            ad: davetSinifi.name,
+            kod: davetSinifi.invite_code,
+          })}
+          onKapat={() => setDavetSinifi(null)}
         />
       )}
 
