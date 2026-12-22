@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 
 export interface DrawingPoint {
-  x: number; // 0..1 arası normalize yatay koordinat
-  y: number; // 0..1 arası normalize dikey koordinat
+  x: number; // kutunun genişliğine oran (0..1)
+  y: number; // yine genişliğe oran: cevap gösterilip kutu aşağı uzayınca çizim yerinde kalır
 }
 
 export interface DrawingStroke {
@@ -46,8 +46,7 @@ export const QuestionDrawingArea: React.FC<QuestionDrawingAreaProps> = ({
     (
       ctx: CanvasRenderingContext2D,
       stroke: DrawingStroke,
-      width: number,
-      height: number
+      width: number
     ) => {
       if (stroke.points.length === 0) return;
 
@@ -69,7 +68,7 @@ export const QuestionDrawingArea: React.FC<QuestionDrawingAreaProps> = ({
       if (stroke.points.length === 1) {
         const p = stroke.points[0];
         ctx.beginPath();
-        ctx.arc(p.x * width, p.y * height, stroke.width / 2, 0, Math.PI * 2);
+        ctx.arc(p.x * width, p.y * width, stroke.width / 2, 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
         return;
@@ -77,18 +76,18 @@ export const QuestionDrawingArea: React.FC<QuestionDrawingAreaProps> = ({
 
       ctx.beginPath();
       const first = stroke.points[0];
-      ctx.moveTo(first.x * width, first.y * height);
+      ctx.moveTo(first.x * width, first.y * width);
 
       for (let i = 1; i < stroke.points.length; i++) {
         const prev = stroke.points[i - 1];
         const curr = stroke.points[i];
         const midX = ((prev.x + curr.x) / 2) * width;
-        const midY = ((prev.y + curr.y) / 2) * height;
-        ctx.quadraticCurveTo(prev.x * width, prev.y * height, midX, midY);
+        const midY = ((prev.y + curr.y) / 2) * width;
+        ctx.quadraticCurveTo(prev.x * width, prev.y * width, midX, midY);
       }
 
       const last = stroke.points[stroke.points.length - 1];
-      ctx.lineTo(last.x * width, last.y * height);
+      ctx.lineTo(last.x * width, last.y * width);
       ctx.stroke();
       ctx.restore();
     },
@@ -119,11 +118,11 @@ export const QuestionDrawingArea: React.FC<QuestionDrawingAreaProps> = ({
     ctx.clearRect(0, 0, rect.width, rect.height);
 
     for (const stroke of strokes) {
-      drawSingleStroke(ctx, stroke, rect.width, rect.height);
+      drawSingleStroke(ctx, stroke, rect.width);
     }
 
     if (activeStrokeRef.current) {
-      drawSingleStroke(ctx, activeStrokeRef.current, rect.width, rect.height);
+      drawSingleStroke(ctx, activeStrokeRef.current, rect.width);
     }
   }, [strokes, drawSingleStroke]);
 
@@ -154,7 +153,7 @@ export const QuestionDrawingArea: React.FC<QuestionDrawingAreaProps> = ({
 
     return {
       x: (e.clientX - rect.left) / rect.width,
-      y: (e.clientY - rect.top) / rect.height,
+      y: (e.clientY - rect.top) / rect.width,
     };
   };
 
@@ -182,7 +181,7 @@ export const QuestionDrawingArea: React.FC<QuestionDrawingAreaProps> = ({
     const ctx = canvas?.getContext('2d');
     if (canvas && ctx) {
       const rect = canvas.getBoundingClientRect();
-      drawSingleStroke(ctx, newStroke, rect.width, rect.height);
+      drawSingleStroke(ctx, newStroke, rect.width);
     }
   };
 
@@ -214,8 +213,8 @@ export const QuestionDrawingArea: React.FC<QuestionDrawingAreaProps> = ({
       }
 
       ctx.beginPath();
-      ctx.moveTo(prev.x * rect.width, prev.y * rect.height);
-      ctx.lineTo(point.x * rect.width, point.y * rect.height);
+      ctx.moveTo(prev.x * rect.width, prev.y * rect.width);
+      ctx.lineTo(point.x * rect.width, point.y * rect.width);
       ctx.stroke();
       ctx.restore();
     }
