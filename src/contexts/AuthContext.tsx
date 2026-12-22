@@ -7,6 +7,7 @@ import React, {
   useState,
 } from 'react';
 import type { Session, User } from '@supabase/supabase-js';
+import { epostaTemizle } from '../lib/girisHatalari';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import type { UserProfile } from '../types/auth';
 
@@ -121,7 +122,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
 
 const signIn = async (emailOrUsername: string, password: string) => {
     if (!supabase) throw new Error('Supabase bağlantısı yok.');
-    const cleaned = emailOrUsername.trim().toLowerCase();
+    const cleaned = epostaTemizle(emailOrUsername);
     const resolvedEmail = cleaned.includes('@')
       ? cleaned
       : `${cleaned}@armalig.com`;

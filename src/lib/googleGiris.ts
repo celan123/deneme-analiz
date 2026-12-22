@@ -1,3 +1,5 @@
+import type { GirisUyarisi } from './girisHatalari';
+
 /**
  * Google ile giriş düğmesinin görünürlüğü.
  *
@@ -47,16 +49,16 @@ export function googleDavetKodu(): string {
 }
 
 /** Google'dan hata ile dönülürse adresteki hata kodundan okunur mesaj */
-export function googleDonusHatasi(): string | null {
+export function googleDonusHatasi(): GirisUyarisi | null {
   const sorgu = new URLSearchParams(window.location.search);
   const parca = new URLSearchParams(window.location.hash.replace(/^#/, ''));
   const kod = sorgu.get('error') ?? parca.get('error');
   if (!kod) return null;
-  if (kod === 'access_denied') return 'Google ile giriş iptal edildi.';
-  const aciklama = sorgu.get('error_description') ?? parca.get('error_description');
-  return aciklama
-    ? `Google ile giriş yapılamadı: ${aciklama}`
-    : 'Google ile giriş yapılamadı. Lütfen yeniden dene.';
+  if (kod === 'access_denied') return { metin: 'Google ile giriş iptal edildi.' };
+  return {
+    metin: 'Google ile giriş tamamlanamadı.',
+    oneri: 'Google düğmesine yeniden bas.',
+  };
 }
 
 /** Hata okunduktan sonra adres temizlenir; yenilemede mesaj tekrar çıkmasın */

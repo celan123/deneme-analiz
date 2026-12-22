@@ -1,6 +1,14 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { supabase } from '../lib/supabase';
+import {
+  adresKayitli,
+  epostaGecerli,
+  epostaHatali,
+  epostaTemizle,
+  girisUyarisi,
+} from '../lib/girisHatalari';
+import type { GirisUyarisi } from '../lib/girisHatalari';
 import {
   googleDavetKoduSakla,
   googleDonusAdresiniTemizle,
@@ -46,12 +54,20 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const [veliAd, setVeliAd] = useState<string>('');
 
   const [loading, setLoading] = useState<boolean>(false);
-  const [error, setError] = useState<string | null>(googleDonusHatasi);
+  const [error, setError] = useState<GirisUyarisi | null>(googleDonusHatasi);
   const [info, setInfo] = useState<string | null>(null);
+  const mesajRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     googleDonusAdresiniTemizle();
   }, []);
+
+  // Kayıt formu telefonda iki ekran boyu, düğme en altta: mesaj öne gelmezse
+  // öğrenci düğmenin çalışmadığını sanıp basmayı sürdürüyor. Odak, telefon
+  // klavyesini de kapatır.
+  useEffect(() => {
+    if (error || info) mesajRef.current?.focus();
+  }, [error, info]);
 
   const handleGoogle = async () => {
     setError(null);
@@ -59,7 +75,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     const ogretmenKaydi = mode === 'SIGNUP' && role === 'teacher';
     const kod = inviteCode.trim().toUpperCase();
     if (ogretmenKaydi && !kod) {
-      setError('Google ile öğretmen kaydı için önce davet kodunu yazınız.');
+      setError({
+        metin: 'Google ile öğretmen kaydı için önce davet kodunu yazınız.',
+      });
       return;
     }
     googleDavetKoduSakla(ogretmenKaydi ? kod : null);
@@ -68,7 +86,10 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       await signInWithGoogle();
       // Başarılıysa sayfa Google'a gider; düğme kilitli kalır
     } catch {
-      setError('Google ile giriş başlatılamadı. Bağlantını kontrol edip yeniden dene.');
+      setError({
+        metin: 'Google ile giriş başlatılamadı.',
+        oneri: 'İnternet bağlantını kontrol edip yeniden dene.',
+      });
       setGoogleYonlendiriliyor(false);
     }
   };
@@ -76,7 +97,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!supabase) {
-      setError('Supabase bağlantısı yapılandırılmamış.');
+      setError({ metin: 'Supabase bağlantısı yapılandırılmamış.' });
       return;
     }
 
@@ -107,9 +128,14 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         if (role === 'student' && !veliAd.trim()) {
           throw new Error('Lütfen veli ad soyad bilgisini giriniz.');
         }
+        const eposta = epostaTemizle(email);
+        if (!epostaGecerli(eposta)) {
+          setError(epostaHatali(email));
+          return;
+        }
 
         const { data, error: signUpError } = await supabase.auth.signUp({
-          email: email.trim(),
+          email: eposta,
           password,
           options: {
             data: {
@@ -170,11 +196,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         }
       }
     } catch (err) {
-      const msg =
-        err instanceof Error
-          ? err.message
-          : 'İşlem sırasında beklenmeyen bir hata oluştu.';
-      setError(msg);
+      // Aynı adresle ikinci hesap açılamaz; asıl hesabına gireceği bölüme geçir
+      if (adresKayitli(err)) setMode('LOGIN');
+      setError(girisUyarisi(err, email, googleGorunur));
     } finally {
       setLoading(false);
     }
@@ -264,15 +288,23 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           </div>
 
           <form onSubmit={handleSubmit} className="p-6 space-y-4">
-            {error && (
-              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs font-bold text-rose-700">
-                {error}
-              </div>
-            )}
-
-            {info && (
-              <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-800">
-                {info}
+            {(error || info) && (
+              <div
+                ref={mesajRef}
+                role="alert"
+                tabIndex={-1}
+                className={`p-3.5 rounded-xl border space-y-1 break-words focus:outline-none ${
+                  error
+                    ? 'bg-rose-50 border-rose-200 text-rose-700'
+                    : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                }`}
+              >
+                <p className="text-sm font-extrabold">{error?.metin ?? info}</p>
+                {error?.oneri && (
+                  <p className="text-xs font-semibold leading-relaxed">
+                    {error.oneri}
+                  </p>
+                )}
               </div>
             )}
 
@@ -391,6 +423,10 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               <input
                 type="text"
                 required
+                inputMode="email"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
                 autoComplete="username"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}

@@ -385,7 +385,9 @@ export async function claimSmartboardCode(
   });
 
   if (error) {
-    throw new Error(error.message || 'Kod doğrulanırken hata oluştu.');
+    throw new Error(
+      'Kod doğrulanamadı. İnternet bağlantısını kontrol edip yeniden deneyiniz.'
+    );
   }
 
   const res = data as {
