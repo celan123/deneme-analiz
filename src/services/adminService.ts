@@ -15,6 +15,12 @@ import type {
   PoolQuestion,
   ValidOption,
 } from '../types/exam';
+import {
+  okullarOnce,
+  varsayilanSinifOnce,
+  type KurumOzeti,
+  type OgrenciSinifi,
+} from '../utils/ogrenciSiniflari';
 
 const VALID_OPTIONS: ValidOption[] = ['A', 'B', 'C', 'D', 'E'];
 
@@ -412,20 +418,91 @@ export async function deleteExam(examId: string): Promise<void> {
 // 3. KULLANICI VE ROL YÖNETİMİ
 // ============================================================================
 
-export async function fetchAllProfiles(): Promise<UserProfile[]> {
+/** Yönetici listesindeki kişi: okulu ve şubesi sınıflarından gelir. */
+export interface KullaniciKaydi extends UserProfile {
+  /** Öğrencinin sınıfları; ilki varsayılan okulu ve şubesi */
+  siniflar: OgrenciSinifi[];
+  /** Öğretmenin kurumları, resmî okul önce */
+  kurumlar: KurumOzeti[];
+}
+
+const tekKurum = (school: unknown): KurumOzeti | null =>
+  ((Array.isArray(school) ? school[0] : school) as KurumOzeti | null) ?? null;
+
+export async function fetchAllProfiles(): Promise<KullaniciKaydi[]> {
   if (!supabase) throw new Error('Supabase bağlantısı hazır değil.');
 
   const client = supabase;
   // Öğrencilerle birlikte kullanıcı sayısı 1000'i aşar; sayfa sayfa okunur.
-  const rows = await tumSayfalar((from, to) =>
-    client
-      .from('profiles')
-      .select('id, full_name, role, school_name, grade, classroom')
-      .order('created_at', { ascending: false })
-      .order('id', { ascending: true })
-      .range(from, to)
+  const [profiller, siniflar, uyelikler, baglar] = await Promise.all([
+    tumSayfalar((from, to) =>
+      client
+        .from('profiles')
+        .select('id, full_name, role, school_name, grade, classroom')
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: true })
+        .range(from, to)
+    ),
+    tumSayfalar((from, to) =>
+      client
+        .from('classrooms')
+        .select('id, name, teacher_id, school:schools(id, ad, tur, ilce)')
+        .order('id', { ascending: true })
+        .range(from, to)
+    ),
+    tumSayfalar((from, to) =>
+      client
+        .from('classroom_members')
+        .select('classroom_id, student_id, joined_at')
+        .order('classroom_id', { ascending: true })
+        .order('student_id', { ascending: true })
+        .range(from, to)
+    ),
+    tumSayfalar((from, to) =>
+      client
+        .from('teacher_schools')
+        .select('teacher_id, created_at, school:schools(id, ad, tur, ilce)')
+        .order('created_at', { ascending: true })
+        .order('teacher_id', { ascending: true })
+        .order('school_id', { ascending: true })
+        .range(from, to)
+    ),
+  ]);
+
+  const kurumlar = new Map<string, KurumOzeti[]>();
+  for (const b of baglar) {
+    const kurum = tekKurum(b.school);
+    if (!kurum) continue;
+    kurumlar.set(b.teacher_id, [...(kurumlar.get(b.teacher_id) ?? []), kurum]);
+  }
+  for (const liste of kurumlar.values()) liste.sort(okullarOnce);
+
+  // Kurumu seçilmemiş sınıf, öğretmeninin kurumuna sayılır
+  const sinifBilgisi = new Map(
+    siniflar.map((s) => [
+      s.id as string,
+      {
+        ad: s.name as string,
+        kurum: tekKurum(s.school) ?? kurumlar.get(s.teacher_id)?.[0] ?? null,
+      },
+    ])
   );
-  return rows as UserProfile[];
+
+  const ogrenciSiniflari = new Map<string, OgrenciSinifi[]>();
+  for (const u of uyelikler) {
+    const sinif = sinifBilgisi.get(u.classroom_id);
+    if (!sinif) continue;
+    ogrenciSiniflari.set(u.student_id, [
+      ...(ogrenciSiniflari.get(u.student_id) ?? []),
+      { classroom_id: u.classroom_id, joined_at: u.joined_at, ...sinif },
+    ]);
+  }
+
+  return (profiller as UserProfile[]).map((p) => ({
+    ...p,
+    siniflar: varsayilanSinifOnce(ogrenciSiniflari.get(p.id) ?? []),
+    kurumlar: kurumlar.get(p.id) ?? [],
+  }));
 }
 
 export async function updateUserRole(
@@ -434,10 +511,14 @@ export async function updateUserRole(
 ): Promise<void> {
   if (!supabase) throw new Error('Supabase bağlantısı hazır değil.');
 
+  // Yetki ya da oturum yoksa güncelleme hata vermeden 0 satır döner;
+  // single() bunu da hata sayar
   const { error } = await supabase
     .from('profiles')
     .update({ role })
-    .eq('id', userId);
+    .eq('id', userId)
+    .select('id')
+    .single();
 
   if (error) throw error;
 }

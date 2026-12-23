@@ -51,4 +51,6 @@ export interface StudentEnrolledClassroom {
   joined_at: string;
   /** Sınıfın kurumunun adı (yoksa null) */
   school_name?: string | null;
+  /** Öğrencinin varsayılan okulu ve şubesi bu sınıf mı? (resmî okul önce) */
+  varsayilan?: boolean;
 }

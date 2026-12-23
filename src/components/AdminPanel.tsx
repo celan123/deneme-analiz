@@ -8,6 +8,7 @@ import {
   setPoolQuestionArchived,
   updatePoolQuestion,
   updateUserRole,
+  type KullaniciKaydi,
   type PoolSummaryRow,
 } from '../services/adminService';
 import {
@@ -15,11 +16,12 @@ import {
   fetchReviewsForUnit,
   type AdminQuestionReviewRow,
 } from '../services/questionReviewService';
-import type { UserProfile, UserRole } from '../types/auth';
+import type { UserRole } from '../types/auth';
 import type { PoolQuestion, ValidOption } from '../types/exam';
 import { validateAgentQuestions } from '../utils/questionValidator';
 import { useUnitPoolIndex } from '../hooks/useUnitPoolIndex';
 import { ImportValidationReport } from './ImportValidationReport';
+import { KullaniciYonetimi } from './KullaniciYonetimi';
 import { QuestionHoverPreview } from './QuestionHoverPreview';
 import { ReviewTrackingTab } from './ReviewTrackingTab';
 import { SvgPreview } from './SvgPreview';
@@ -64,7 +66,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [showArchived, setShowArchived] = useState<boolean>(false);
   const [pool, setPool] = useState<PoolQuestion[]>([]);
   const [loadingUnit, setLoadingUnit] = useState<boolean>(false);
-  const [profiles, setProfiles] = useState<UserProfile[]>([]);
+  const [profiles, setProfiles] = useState<KullaniciKaydi[]>([]);
   const [reviews, setReviews] = useState<AdminQuestionReviewRow[]>([]);
   const [reviewTotal, setReviewTotal] = useState<number>(0);
   const [loading, setLoading] = useState<boolean>(true);
@@ -483,18 +485,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     }
   };
 
+  // Kaydedilemezse hata fırlatır; sonucu kişinin penceresi gösterir
   const handleRoleChange = async (userId: string, nextRole: UserRole) => {
-    try {
-      await updateUserRole(userId, nextRole);
-      setProfiles((prev) =>
-        prev.map((p) => (p.id === userId ? { ...p, role: nextRole } : p))
-      );
-      setFeedback({ type: 'ok', text: 'Kullanıcı rolü güncellendi.' });
-    } catch (err) {
-      const msg =
-        err instanceof Error ? err.message : 'Rol güncellenemedi.';
-      setFeedback({ type: 'err', text: msg });
-    }
+    await updateUserRole(userId, nextRole);
+    setProfiles((prev) =>
+      prev.map((p) => (p.id === userId ? { ...p, role: nextRole } : p))
+    );
   };
 
   if (loading) {
@@ -1263,67 +1259,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       {/* MODÜL 2: KULLANICI VE ROL YÖNETİMİ                                  */}
       {/* =================================================================== */}
       {activeTab === 'USERS' && (
-        <section className="bg-white p-6 md:p-8 rounded-2xl border border-slate-200 shadow-xs space-y-4">
-          <div>
-            <h2 className="text-lg font-extrabold text-slate-900">
-              Kayıtlı Kullanıcılar ve Rol Yetkilendirme
-            </h2>
-            <p className="text-xs text-slate-500 mt-1">
-              Öğretmen başvurularını onaylayabilir veya yetki seviyelerini
-              anında değiştirebilirsin.
-            </p>
-          </div>
-
-          <div className="overflow-x-auto rounded-xl border border-slate-200">
-            <table className="w-full text-xs text-left border-collapse">
-              <thead>
-                <tr className="bg-slate-100 text-slate-700">
-                  <th className="p-3 font-bold">Ad Soyad</th>
-                  <th className="p-3 font-bold">Okul</th>
-                  <th className="p-3 font-bold">Şube</th>
-                  <th className="p-3 font-bold">Rol</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200">
-                {profiles.map((u) => {
-                  const isSelf = u.id === currentUserId;
-                  return (
-                    <tr key={u.id} className="hover:bg-slate-50">
-                      <td className="p-3 font-bold text-slate-900">
-                        {u.full_name}{' '}
-                        {isSelf && (
-                          <span className="ml-1 text-[10px] px-2 py-0.5 rounded bg-indigo-100 text-indigo-700">
-                            Sen
-                          </span>
-                        )}
-                      </td>
-                      <td className="p-3 text-slate-600">
-                        {u.school_name || '—'}
-                      </td>
-                      <td className="p-3 text-slate-600">
-                        {u.classroom || '—'}
-                      </td>
-                      <td className="p-3">
-                        <select
-                          disabled={isSelf}
-                          value={u.role}
-                          onChange={(e) =>
-                            handleRoleChange(u.id, e.target.value as UserRole)
-                          }
-                          className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-bold text-slate-800 disabled:opacity-50 cursor-pointer"
-                        >
-                          <option value="student">Öğrenci</option>
-                          <option value="teacher">Öğretmen</option>
-                          <option value="admin">Admin</option>
-                        </select>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </section>
+        <KullaniciYonetimi
+          kullanicilar={profiles}
+          currentUserId={currentUserId}
+          onRolDegistir={handleRoleChange}
+        />
       )}
 
       {/* =================================================================== */}

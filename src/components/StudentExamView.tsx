@@ -427,8 +427,11 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
     fetchStudentClassrooms()
       .then((list) => {
         if (cancelled || list.length === 0) return;
+        // Liste varsayılan sınıfla (resmî okul) başlar: sınav birden çok
+        // sınıfına atanmışsa ya da hiçbirine atanmamışsa o sınıf sayılır
         const match =
           list.find((c) => assignedIds.has(c.classroom_id)) ??
+          list.find((c) => c.varsayilan) ??
           (list.length === 1 ? list[0] : null);
         if (!match) return;
         setEnrolledClassName(match.name);
