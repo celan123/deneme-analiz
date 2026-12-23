@@ -39,6 +39,7 @@ import {
   getExamScheduleState,
   toDatetimeLocalValue,
 } from '../utils/examSchedule';
+import { cokKurumlu, siniflariKurumlaraAyir } from '../utils/sinifBolumleri';
 import { sinifDavetMesaji } from '../utils/sinifDaveti';
 import { ExamAttendanceDrawer } from './ExamAttendanceDrawer';
 import { ExamWizard } from './ExamWizard';
@@ -51,6 +52,7 @@ import {
   KurumYoneticisiDavetleri,
   KurumYoneticisiKoduGir,
 } from './KurumYonetimi';
+import { SinifListesi, SinifSecimBolumleri } from './SinifBolumleri';
 import { SinifOgrenciListesi } from './SinifOgrenciListesi';
 import { SmartboardCodeModal } from './SmartboardCodeModal';
 import { WhatsappSimgesi } from './WhatsappSimgesi';
@@ -408,6 +410,10 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
     classrooms.forEach((c) => map.set(c.id, c));
     return map;
   }, [classrooms]);
+
+  const cokKurum = useMemo(() => cokKurumlu(classrooms), [classrooms]);
+  const digerCokKurum =
+    new Set(schoolRooms.map((r) => r.school_name)).size > 1;
 
   const myClassroomIds = useMemo(
     () => new Set(classrooms.map((c) => c.id)),
@@ -776,6 +782,7 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
           key={acikOneri.id}
           oneri={acikOneri}
           siniflar={classrooms}
+          yonetici={isAdmin}
           simdi={serverNow}
           sorulariGetir={fetchPoolQuestionsByIds}
           yayinla={oneriyiYayinla}
@@ -821,6 +828,7 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
         <ExamWizard
           teacherId={teacherId}
           classrooms={classrooms}
+          isAdmin={isAdmin}
           onClose={() => setShowCreator(false)}
           onCreated={handleExamCreated}
           onOpenJsonImport={isAdmin ? onOpenJsonImport : undefined}
@@ -873,6 +881,12 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {visibleExams.map((ex) => {
               const assignedIds = getAssignedClassIds(ex);
+              // Yalnızca birden çok kurum görene: "5-A" hangi okulun?
+              const atananKurumlar = cokKurum
+                ? siniflariKurumlaraAyir(
+                    assignedIds.flatMap((cid) => roomNameMap.get(cid) ?? [])
+                  ).flatMap((b) => b.kurum?.ad ?? [])
+                : [];
               const canManage = canManageExam(ex);
               const status = (ex.status ?? 'PUBLISHED').toUpperCase();
               const scheduleLabel = formatScheduleWindow(
@@ -988,6 +1002,13 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
 
                     {/* ŞUBE VE SAAT ROZETLERİ */}
                     <div className="flex flex-wrap items-center gap-1.5">
+                      {atananKurumlar.length > 0 && (
+                        <p className="w-full text-[11px] font-bold text-slate-600">
+                          {atananKurumlar.length > 2
+                            ? `${atananKurumlar.length} kurum`
+                            : atananKurumlar.join(' · ')}
+                        </p>
+                      )}
                       {assignedIds.length === 0 ? (
                         <button
                           type="button"
@@ -1189,52 +1210,59 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
                 onaylayınca sınıf senin de olur.
               </p>
               <ul className="mt-3 space-y-2">
-                {schoolRooms.map((r) => (
-                  <li
-                    key={r.id}
-                    className="flex items-center justify-between gap-2 p-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs"
-                  >
-                    <div className="min-w-0">
-                      <p className="font-bold text-slate-900">
-                        {r.name}
-                        {r.grade ? ` • ${r.grade}. Sınıf` : ''}
-                      </p>
-                      <p className="text-[11px] text-slate-500 truncate">
-                        {r.school_name} • {r.teachers ?? 'Öğretmen'} •{' '}
-                        {r.member_count} öğrenci
-                      </p>
-                    </div>
-                    {r.my_status === 'BEKLIYOR' ? (
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <span className="text-[11px] font-bold text-amber-700">
-                          Onay bekliyor
-                        </span>
+                {schoolRooms.map((r, i) => (
+                  <React.Fragment key={r.id}>
+                    {/* Liste kurum adına göre sıralı gelir */}
+                    {digerCokKurum &&
+                      r.school_name !== schoolRooms[i - 1]?.school_name && (
+                        <li className="pt-1 text-xs font-extrabold text-slate-700">
+                          {r.school_name}
+                        </li>
+                      )}
+                    <li className="flex items-center justify-between gap-2 p-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs">
+                      <div className="min-w-0">
+                        <p className="font-bold text-slate-900">
+                          {r.name}
+                          {r.grade ? ` • ${r.grade}. Sınıf` : ''}
+                        </p>
+                        <p className="text-[11px] text-slate-500 truncate">
+                          {digerCokKurum ? '' : `${r.school_name} • `}
+                          {r.teachers ?? 'Öğretmen'} • {r.member_count} öğrenci
+                        </p>
+                      </div>
+                      {r.my_status === 'BEKLIYOR' ? (
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <span className="text-[11px] font-bold text-amber-700">
+                            Onay bekliyor
+                          </span>
+                          <button
+                            type="button"
+                            disabled={busyKey === `join-${r.id}`}
+                            onClick={() => handleCancelRequest(r)}
+                            className="px-2 py-1 rounded-lg bg-white border border-slate-300 text-slate-600 text-[11px] font-bold cursor-pointer disabled:opacity-40"
+                          >
+                            Geri al
+                          </button>
+                        </div>
+                      ) : (
                         <button
                           type="button"
                           disabled={busyKey === `join-${r.id}`}
-                          onClick={() => handleCancelRequest(r)}
-                          className="px-2 py-1 rounded-lg bg-white border border-slate-300 text-slate-600 text-[11px] font-bold cursor-pointer disabled:opacity-40"
+                          onClick={() => handleRequestJoin(r)}
+                          className="shrink-0 px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold cursor-pointer disabled:opacity-40"
                         >
-                          Geri al
+                          Katılma isteği gönder
                         </button>
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        disabled={busyKey === `join-${r.id}`}
-                        onClick={() => handleRequestJoin(r)}
-                        className="shrink-0 px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold cursor-pointer disabled:opacity-40"
-                      >
-                        Katılma isteği gönder
-                      </button>
-                    )}
-                  </li>
+                      )}
+                    </li>
+                  </React.Fragment>
                 ))}
               </ul>
             </details>
           )}
 
-          {loadingRooms ? (
+          {/* Yenilenirken liste yerinde kalır: açık bölümler kapanmasın */}
+          {loadingRooms && classrooms.length === 0 ? (
             <div className="bg-white p-6 rounded-2xl border border-slate-200 text-center text-xs font-bold text-slate-500">
               Sınıflar yükleniyor...
             </div>
@@ -1244,8 +1272,11 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
               anlamlı davet kodunu öğrencilerle paylaşabilirsin.
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {classrooms.map((room) => (
+            <SinifListesi
+              siniflar={classrooms}
+              yonetici={isAdmin}
+              kurumlar={myKurumlar}
+              sinifKarti={(room) => (
                 <div
                   key={room.id}
                   className="bg-white rounded-2xl border border-slate-200 shadow-xs p-5 space-y-4 flex flex-col justify-between"
@@ -1283,7 +1314,7 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
                           )}
                         </p>
                         <p className="text-[11px] font-semibold text-indigo-700 mt-0.5">
-                          {room.school_name ?? 'Kurum seçilmemiş'}
+                          {room.kurum?.ad ?? 'Kurum seçilmemiş'}
                         </p>
                       </div>
 
@@ -1458,8 +1489,8 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
                     </div>
                   </details>
                 </div>
-              ))}
-            </div>
+              )}
+            />
           )}
         </section>
       )}
@@ -1800,26 +1831,35 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
                     sınıf ekleyebilirsin.
                   </p>
                 ) : (
-                  <div className="flex flex-wrap gap-1.5">
-                    {classrooms.map((c) => {
-                      const checked = draftClassIds.includes(c.id);
-                      return (
-                        <button
-                          key={c.id}
-                          type="button"
-                          onClick={() => toggleDraftClass(c.id)}
-                          className={`px-3 py-1.5 rounded-lg border text-xs font-bold cursor-pointer transition-all ${
-                            checked
-                              ? 'bg-indigo-600 border-indigo-600 text-white'
-                              : 'bg-white border-slate-300 text-slate-700 hover:border-indigo-400'
-                          }`}
-                        >
-                          {checked ? '✓ ' : '+ '}
-                          {c.name}
-                        </button>
-                      );
-                    })}
-                  </div>
+                  <SinifSecimBolumleri
+                    siniflar={classrooms}
+                    yonetici={isAdmin}
+                    cokKurum={cokKurum}
+                    secili={draftClassIds}
+                  >
+                    {(liste) => (
+                      <div className="flex flex-wrap gap-1.5">
+                        {liste.map((c) => {
+                          const checked = draftClassIds.includes(c.id);
+                          return (
+                            <button
+                              key={c.id}
+                              type="button"
+                              onClick={() => toggleDraftClass(c.id)}
+                              className={`px-3 py-1.5 rounded-lg border text-xs font-bold cursor-pointer transition-all ${
+                                checked
+                                  ? 'bg-indigo-600 border-indigo-600 text-white'
+                                  : 'bg-white border-slate-300 text-slate-700 hover:border-indigo-400'
+                              }`}
+                            >
+                              {checked ? '✓ ' : '+ '}
+                              {c.name}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </SinifSecimBolumleri>
                 )}
               </div>
 

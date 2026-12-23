@@ -1,3 +1,8 @@
+import type { School } from '../services/schoolService';
+
+/** Sınıfın bağlı olduğu kurum (okul, kurs, çalışma salonu) */
+export type SinifKurumu = Pick<School, 'id' | 'tur' | 'ad' | 'il' | 'ilce'>;
+
 export interface ClassroomMember {
   classroom_id: string;
   student_id: string;
@@ -37,9 +42,8 @@ export interface ClassroomWithDetails {
   grade: number | null;
   invite_code: string;
   created_at: string;
-  /** Sınıfın bağlı olduğu kurum (okul, kurs, çalışma salonu) */
-  school_id: string | null;
-  school_name: string | null;
+  /** Seçilmemişse null */
+  kurum: SinifKurumu | null;
   members: ClassroomMember[];
 }
 

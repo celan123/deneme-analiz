@@ -76,7 +76,7 @@ export async function fetchTeacherClassrooms(): Promise<ClassroomWithDetails[]> 
     client
       .from('classrooms')
       .select(
-        'id, teacher_id, name, grade, invite_code, created_at, school_id, school:schools(ad), teacher:profiles!classrooms_teacher_id_fkey(full_name)'
+        'id, teacher_id, name, grade, invite_code, created_at, school:schools(id, tur, ad, il, ilce), teacher:profiles!classrooms_teacher_id_fkey(full_name)'
       )
       .order('created_at', { ascending: false })
       .order('id', { ascending: true })
@@ -155,8 +155,7 @@ export async function fetchTeacherClassrooms(): Promise<ClassroomWithDetails[]> 
       grade: c.grade,
       invite_code: c.invite_code,
       created_at: c.created_at,
-      school_id: c.school_id ?? null,
-      school_name: rawSchool?.ad ?? null,
+      kurum: rawSchool ?? null,
       members: membersByClass.get(c.id) ?? [],
     };
   });

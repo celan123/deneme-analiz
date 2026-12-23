@@ -1,7 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import type { KullaniciKaydi } from '../services/adminService';
 import type { UserRole } from '../types/auth';
-import type { KurumOzeti, OgrenciSinifi } from '../utils/ogrenciSiniflari';
+import {
+  turAdi,
+  type KurumOzeti,
+  type OgrenciSinifi,
+} from '../utils/ogrenciSiniflari';
 
 interface KullaniciYonetimiProps {
   kullanicilar: KullaniciKaydi[];
@@ -45,9 +49,6 @@ const SINIFSIZLAR = 'SINIFSIZLAR';
 
 const rolBilgisi = (rol: UserRole) =>
   ROLLER.find((r) => r.rol === rol) ?? ROLLER[0];
-
-const turAdi = (kurum: KurumOzeti): string =>
-  kurum.tur === 'OKUL' ? 'Okul' : 'Kurs / Çalışma Salonu';
 
 const sinifYazisi = (sinif: OgrenciSinifi): string =>
   sinif.kurum ? `${sinif.kurum.ad}, ${sinif.ad}` : sinif.ad;

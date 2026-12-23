@@ -45,12 +45,15 @@ import {
   type WizardMode,
   type WizardStep,
 } from '../utils/examWizard';
+import { cokKurumlu, sinifAdlari } from '../utils/sinifBolumleri';
 import { CurriculumTimelineSelector } from './CurriculumTimelineSelector';
 import { ExamWizardReview, type RejectionReport } from './ExamWizardReview';
+import { SinifSecimBolumleri } from './SinifBolumleri';
 
 interface ExamWizardProps {
   teacherId: string;
   classrooms: ClassroomWithDetails[];
+  isAdmin: boolean;
   onClose: () => void;
   onCreated: (examId: string, questionCount: number) => Promise<void>;
   /** Yalnızca admin: JSON dosyasından sınav yükleme ekranı */
@@ -184,6 +187,7 @@ const CountStepper: React.FC<{
 export const ExamWizard: React.FC<ExamWizardProps> = ({
   teacherId,
   classrooms,
+  isAdmin,
   onClose,
   onCreated,
   onOpenJsonImport,
@@ -373,6 +377,7 @@ export const ExamWizard: React.FC<ExamWizardProps> = ({
   const selectedClassrooms = eligibleClassrooms.filter((c) =>
     draft.classIds.includes(c.id)
   );
+  const cokKurum = cokKurumlu(classrooms);
   const shortSubjects = activeSubjects
     .map((s) => ({
       subject: s,
@@ -683,7 +688,7 @@ export const ExamWizard: React.FC<ExamWizardProps> = ({
   const accessLabel =
     draft.access === 'PUBLIC'
       ? 'Herkese açık'
-      : `${selectedClassrooms.map((c) => c.name).join(', ') || 'Sınıf seçilmedi'}${
+      : `${sinifAdlari(selectedClassrooms, cokKurum) || 'Sınıf seçilmedi'}${
           draft.access === 'CLASSES_AND_GUESTS' ? ' ve misafirler' : ''
         }`;
   const modeLabel =
@@ -1098,30 +1103,39 @@ export const ExamWizard: React.FC<ExamWizardProps> = ({
               </div>
               {draft.access !== 'PUBLIC' &&
                 (eligibleClassrooms.length > 0 ? (
-                  <div className="flex flex-wrap gap-2 pt-1">
-                    {eligibleClassrooms.map((c) => {
-                      const checked = draft.classIds.includes(c.id);
-                      return (
-                        <button
-                          key={c.id}
-                          type="button"
-                          aria-pressed={checked}
-                          onClick={() =>
-                            setDraft((prev) => ({
-                              ...prev,
-                              classIds: prev.classIds.includes(c.id)
-                                ? prev.classIds.filter((id) => id !== c.id)
-                                : [...prev.classIds, c.id],
-                            }))
-                          }
-                          className={chipClass(checked)}
-                        >
-                          {checked ? '✓ ' : ''}
-                          {c.name} ({c.members.length} öğrenci)
-                        </button>
-                      );
-                    })}
-                  </div>
+                  <SinifSecimBolumleri
+                    siniflar={eligibleClassrooms}
+                    yonetici={isAdmin}
+                    cokKurum={cokKurum}
+                    secili={draft.classIds}
+                  >
+                    {(liste) => (
+                      <div className="flex flex-wrap gap-2 pt-1">
+                        {liste.map((c) => {
+                          const checked = draft.classIds.includes(c.id);
+                          return (
+                            <button
+                              key={c.id}
+                              type="button"
+                              aria-pressed={checked}
+                              onClick={() =>
+                                setDraft((prev) => ({
+                                  ...prev,
+                                  classIds: prev.classIds.includes(c.id)
+                                    ? prev.classIds.filter((id) => id !== c.id)
+                                    : [...prev.classIds, c.id],
+                                }))
+                              }
+                              className={chipClass(checked)}
+                            >
+                              {checked ? '✓ ' : ''}
+                              {c.name} ({c.members.length} öğrenci)
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </SinifSecimBolumleri>
                 ) : (
                   <p className="px-4 py-3 rounded-xl bg-amber-50 text-xs text-amber-900 leading-relaxed">
                     {draft.grade}. sınıf seviyesinde kayıtlı sınıfın yok. Önce

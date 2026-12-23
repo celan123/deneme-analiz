@@ -7,6 +7,9 @@ export interface KurumOzeti {
   ilce: string;
 }
 
+export const turAdi = (kurum: Pick<KurumOzeti, 'tur'>): string =>
+  kurum.tur === 'OKUL' ? 'Okul' : 'Kurs / Çalışma Salonu';
+
 /** Öğrencinin katıldığı sınıf: adı şubesi, kurumu okulu sayılır. */
 export interface OgrenciSinifi {
   classroom_id: string;

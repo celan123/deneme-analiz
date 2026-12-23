@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { OneriYayini, SinavOnerisi } from '../services/sinavOnerisiService';
+import type { SinifKurumu } from '../types/classroom';
 import type { PoolQuestion } from '../types/exam';
+import { cokKurumlu, sinifAdlari } from '../utils/sinifBolumleri';
 import {
   onerilenBaslangic,
   sinavMesaji,
@@ -12,17 +14,20 @@ import {
 } from '../utils/sinavDuyurusu';
 import { CicekBuketi } from './CicekBuketi';
 import { KokluMetin } from './KokluMetin';
+import { SinifSecimBolumleri } from './SinifBolumleri';
 import { SoruOnizleme } from './SoruOnizleme';
 
 export interface OneriSinifi {
   id: string;
   name: string;
   invite_code: string;
+  kurum: SinifKurumu | null;
 }
 
 interface SinavOnerisiEkraniProps {
   oneri: SinavOnerisi;
   siniflar: OneriSinifi[];
+  yonetici: boolean;
   simdi: () => number;
   sorulariGetir: (ids: string[]) => Promise<Map<string, PoolQuestion>>;
   yayinla: (yayin: OneriYayini) => Promise<string>;
@@ -68,6 +73,7 @@ function uygunYedek(
 export const SinavOnerisiEkrani: React.FC<SinavOnerisiEkraniProps> = ({
   oneri,
   siniflar,
+  yonetici,
   simdi,
   sorulariGetir,
   yayinla,
@@ -156,6 +162,7 @@ export const SinavOnerisiEkrani: React.FC<SinavOnerisiEkraniProps> = ({
     ? `${oneri.baslik} – ${trGunAy(baslangicIso)}`
     : oneri.baslik;
   const seciliSiniflar = siniflar.filter((c) => sinifIdleri.includes(c.id));
+  const cokKurum = cokKurumlu(siniflar);
 
   const yayinlaVeBitir = async () => {
     if (!baslangicIso) return setHata('Lütfen sınavın tarihini ve saatini girin.');
@@ -493,38 +500,48 @@ export const SinavOnerisiEkrani: React.FC<SinavOnerisiEkraniProps> = ({
                 <legend className="text-xs font-bold text-slate-600">
                   Hangi sınıflar girsin?
                 </legend>
-                {siniflar.length === 0 && (
+                {siniflar.length === 0 ? (
                   <p className="text-sm text-slate-500">Sınıflar yükleniyor...</p>
+                ) : (
+                  <SinifSecimBolumleri
+                    siniflar={siniflar}
+                    yonetici={yonetici}
+                    cokKurum={cokKurum}
+                    secili={sinifIdleri}
+                  >
+                    {(liste) => (
+                      <div className="flex flex-wrap gap-2">
+                        {liste.map((c) => {
+                          const isaretli = sinifIdleri.includes(c.id);
+                          return (
+                            <label
+                              key={c.id}
+                              className={`flex items-center gap-2 px-3.5 py-2.5 rounded-xl border text-sm font-bold cursor-pointer ${
+                                isaretli
+                                  ? 'border-indigo-500 bg-indigo-50 text-indigo-900'
+                                  : 'border-slate-300 bg-white text-slate-600'
+                              }`}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={isaretli}
+                                onChange={() =>
+                                  setSinifIdleri((onceki) =>
+                                    isaretli
+                                      ? onceki.filter((id) => id !== c.id)
+                                      : [...onceki, c.id]
+                                  )
+                                }
+                                className="accent-indigo-600"
+                              />
+                              {c.name}
+                            </label>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </SinifSecimBolumleri>
                 )}
-                <div className="flex flex-wrap gap-2">
-                  {siniflar.map((c) => {
-                    const isaretli = sinifIdleri.includes(c.id);
-                    return (
-                      <label
-                        key={c.id}
-                        className={`flex items-center gap-2 px-3.5 py-2.5 rounded-xl border text-sm font-bold cursor-pointer ${
-                          isaretli
-                            ? 'border-indigo-500 bg-indigo-50 text-indigo-900'
-                            : 'border-slate-300 bg-white text-slate-600'
-                        }`}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={isaretli}
-                          onChange={() =>
-                            setSinifIdleri((onceki) =>
-                              isaretli
-                                ? onceki.filter((id) => id !== c.id)
-                                : [...onceki, c.id]
-                            )
-                          }
-                          className="accent-indigo-600"
-                        />
-                        {c.name}
-                      </label>
-                    );
-                  })}
-                </div>
               </fieldset>
 
               {baslangicIso && (
@@ -535,8 +552,7 @@ export const SinavOnerisiEkrani: React.FC<SinavOnerisiEkraniProps> = ({
                     {secili.length} soru • {sure || '?'} dakika
                   </p>
                   <p>
-                    {seciliSiniflar.map((c) => c.name).join(', ') ||
-                      'Sınıf seçilmedi'}
+                    {sinifAdlari(seciliSiniflar, cokKurum) || 'Sınıf seçilmedi'}
                   </p>
                   {degisenSayisi > 0 && (
                     <p>{degisenSayisi} soruyu yedekle değiştirdiniz.</p>
