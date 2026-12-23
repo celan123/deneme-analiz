@@ -20,6 +20,7 @@ import type { UserRole } from '../types/auth';
 import type { PoolQuestion, ValidOption } from '../types/exam';
 import { validateAgentQuestions } from '../utils/questionValidator';
 import { useUnitPoolIndex } from '../hooks/useUnitPoolIndex';
+import { AnketSonuclari } from './AnketSonuclari';
 import { ImportValidationReport } from './ImportValidationReport';
 import { KullaniciYonetimi } from './KullaniciYonetimi';
 import { QuestionHoverPreview } from './QuestionHoverPreview';
@@ -32,7 +33,7 @@ interface AdminPanelProps {
   onExamsChanged: (focusExamId?: string) => Promise<void>;
 }
 
-type AdminTab = 'POOL' | 'USERS' | 'REVIEWS';
+type AdminTab = 'POOL' | 'USERS' | 'REVIEWS' | 'SURVEYS';
 
 const OPTION_KEYS: ValidOption[] = ['A', 'B', 'C', 'D'];
 
@@ -605,6 +606,17 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           }`}
         >
           3. İnceleme Takibi ({reviewTotal.toLocaleString('tr-TR')})
+        </button>
+        <button
+          type="button"
+          onClick={() => handleTabChange('SURVEYS')}
+          className={`flex-1 min-w-[180px] py-3 px-4 rounded-xl text-xs sm:text-sm font-bold cursor-pointer transition-all ${
+            activeTab === 'SURVEYS'
+              ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/20'
+              : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          4. Öğretmen Anketleri
         </button>
       </div>
 
@@ -1274,6 +1286,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           <ReviewTrackingTab onSelectQuestion={handleOpenQuestionFromReview} />
         </section>
       )}
+
+      {/* =================================================================== */}
+      {/* MODÜL 4: ÖĞRETMEN ANKETLERİ                                         */}
+      {/* =================================================================== */}
+      {activeTab === 'SURVEYS' && <AnketSonuclari />}
     </div>
   );
 };

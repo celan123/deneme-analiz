@@ -20,6 +20,13 @@ import {
   type School,
 } from '../services/schoolService';
 import {
+  anketGoruldu,
+  anketiYanitla,
+  bekleyenAnketler,
+  type AnketYanitlari,
+  type OgretmenAnketi,
+} from '../services/anketService';
+import {
   bekleyenOneriler,
   oneriyiYayinla,
   type SinavOnerisi,
@@ -41,6 +48,7 @@ import {
 } from '../utils/examSchedule';
 import { cokKurumlu, siniflariKurumlaraAyir } from '../utils/sinifBolumleri';
 import { sinifDavetMesaji } from '../utils/sinifDaveti';
+import { AnketEkrani } from './AnketEkrani';
 import { ExamAttendanceDrawer } from './ExamAttendanceDrawer';
 import { ExamWizard } from './ExamWizard';
 import { MesajPenceresi } from './MesajPenceresi';
@@ -242,6 +250,30 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
     setFeedback({ type: 'ok', text: 'Sınavınız yayınlandı.' });
     await onExamsChanged(examId);
   };
+
+  // Kısa anket: ilk girişte bir kez kendiliğinden açılır, doldurulana kadar
+  // üstteki şeritten yeniden açılabilir
+  const [anketler, setAnketler] = useState<OgretmenAnketi[]>([]);
+  const [acikAnketId, setAcikAnketId] = useState<string | null>(null);
+  const [anketTaslaklari, setAnketTaslaklari] = useState<
+    Record<string, AnketYanitlari>
+  >({});
+  const acikAnket = anketler.find((a) => a.id === acikAnketId) ?? null;
+  useEffect(() => {
+    let iptal = false;
+    bekleyenAnketler(teacherId)
+      .then((liste) => {
+        if (iptal) return;
+        setAnketler(liste);
+        setAcikAnketId(liste.find((a) => !a.goruldu_at)?.id ?? null);
+      })
+      .catch(() => {
+        /* anket okunamazsa lobi olduğu gibi çalışır */
+      });
+    return () => {
+      iptal = true;
+    };
+  }, [teacherId]);
 
   // "+ Yeni Sınav Hazırla" çekmecesi
   const [showCreator, setShowCreator] = useState<boolean>(false);
@@ -788,6 +820,47 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
           yayinla={oneriyiYayinla}
           onKapat={() => setAcikOneriId(null)}
           onBitti={(examId) => void handleOneriBitti(examId)}
+        />
+      )}
+
+      {/* KISA ANKET */}
+      {anketler.map((a) => (
+        <div
+          key={a.id}
+          className="px-4 py-3 rounded-2xl border border-indigo-200 bg-indigo-50 flex flex-wrap items-center justify-between gap-3"
+        >
+          <p className="text-sm font-bold text-indigo-950">
+            {a.onizleme
+              ? `Önizleme (${a.mesaj.hitap ?? 'öğretmen'}): `
+              : 'Görüşünüzü bekliyoruz: '}
+            {a.baslik}
+          </p>
+          <button
+            type="button"
+            onClick={() => setAcikAnketId(a.id)}
+            className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold cursor-pointer transition-colors"
+          >
+            Anketi aç
+          </button>
+        </div>
+      ))}
+      {acikAnket && !acikOneri && (
+        <AnketEkrani
+          key={acikAnket.id}
+          anket={acikAnket}
+          taslak={anketTaslaklari[acikAnket.id]}
+          goruldu={anketGoruldu}
+          gonder={anketiYanitla}
+          onKapat={(taslak) => {
+            setAnketTaslaklari((onceki) => ({ ...onceki, [acikAnket.id]: taslak }));
+            setAcikAnketId(null);
+          }}
+          onBitti={() => {
+            setAcikAnketId(null);
+            // Önizleme listede kalır, yeniden bakılabilir
+            if (acikAnket.onizleme) return;
+            setAnketler((onceki) => onceki.filter((a) => a.id !== acikAnket.id));
+          }}
         />
       )}
 
