@@ -74,6 +74,7 @@ function buildScoredParticipants(dataset: ExamDataset): RankedParticipant[] {
       masked_name: maskStudentName(stu.full_name),
       classroom: stu.classroom,
       school_name: stu.school_name ?? null,
+      sube: stu.sube,
       participation_type: pType,
       correct_count: correct,
       wrong_count: wrong,

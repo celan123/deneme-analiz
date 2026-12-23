@@ -1,3 +1,5 @@
+import type { SinifKurumu } from './classroom';
+
 export type OptionChoice = 'A' | 'B' | 'C' | 'D' | 'E' | null;
 export type ValidOption = Exclude<OptionChoice, null>;
 export type QuestionType = 'TEMEL' | 'YENI_NESIL';
@@ -55,12 +57,27 @@ export interface Question {
 }
 export type ParticipationType = 'OFFICIAL' | 'GUEST';
 
+/** Birden çok okulun girdiği sınavda öğrencinin şubesi, okuluyla birlikte */
+export interface OgrenciSubesi {
+  /** Şube seçicisindeki değer: iki okulun 5-A'sı ayrıdır */
+  anahtar: string;
+  /** Bulunamadıysa null */
+  kurum: SinifKurumu | null;
+  /** Ekrana yazılan okul adı */
+  okul: string;
+}
+
+/** Sonuçlardaki öğrenci kaydından (Student.id) kurumuna */
+export type OgrenciKurumlari = Map<string, SinifKurumu>;
+
 export interface Student {
   id: string;
   full_name: string;
   classroom: string;
   participation_type?: ParticipationType;
   school_name?: string | null;
+  /** Yalnızca öğretmen ekranlarında, sınava birden çok okul girdiyse dolu */
+  sube?: OgrenciSubesi;
 }
 
 export interface StudentAnswer {
@@ -215,6 +232,7 @@ export interface RankedParticipant {
   masked_name: string;
   classroom: string;
   school_name: string | null;
+  sube?: OgrenciSubesi;
   participation_type: ParticipationType;
   correct_count: number;
   wrong_count: number;

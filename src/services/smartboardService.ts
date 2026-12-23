@@ -1,6 +1,12 @@
 import { supabase } from '../lib/supabase';
-import type { ExamDataset, Question, ValidOption } from '../types/exam';
-import { fetchExamDataset } from './examService';
+import type {
+  ExamDataset,
+  OgrenciKurumlari,
+  Question,
+  ValidOption,
+} from '../types/exam';
+import { subeAdi, subeleriOkullaAyir } from '../utils/subeler';
+import { fetchExamDataset, fetchOgrenciKurumlari } from './examService';
 
 export interface SmartboardOptionCounts {
   A: number;
@@ -189,20 +195,24 @@ async function hydrateMissingSvgs(
  */
 export function buildSmartboardPayload(
   dataset: ExamDataset,
-  teacherName: string
+  teacherName: string,
+  kurumlar: OgrenciKurumlari
 ): SmartboardPayload {
   const officialStudents = dataset.students.filter(
     (s) => s.participation_type !== 'GUEST'
   );
-  const activeStudents =
-    officialStudents.length > 0 ? officialStudents : dataset.students;
+  const activeStudents = subeleriOkullaAyir(
+    officialStudents.length > 0 ? officialStudents : dataset.students,
+    kurumlar
+  );
 
   const studentClassMap = new Map<string, string>();
   const classSizes: Record<string, number> = { ALL: activeStudents.length };
   const classSet = new Set<string>();
 
   for (const stu of activeStudents) {
-    const cls = (stu.classroom || 'Genel').trim() || 'Genel';
+    const classroom = (stu.classroom || 'Genel').trim() || 'Genel';
+    const cls = subeAdi({ ...stu, classroom });
     studentClassMap.set(stu.id, cls);
     classSet.add(cls);
     classSizes[cls] = (classSizes[cls] ?? 0) + 1;
@@ -329,8 +339,18 @@ export async function createSmartboardCode(params: {
 }): Promise<CreatedSmartboardCode> {
   if (!supabase) throw new Error('Supabase bağlantısı hazır değil.');
 
-  const dataset = await fetchExamDataset(params.examId);
-  const rawPayload = buildSmartboardPayload(dataset, params.teacherName);
+  const [dataset, kurumlar] = await Promise.all([
+    fetchExamDataset(params.examId),
+    // Okul bilgisi gelmezse şubeler yalnızca adıyla ayrılır
+    fetchOgrenciKurumlari(params.examId).catch(
+      (): OgrenciKurumlari => new Map()
+    ),
+  ]);
+  const rawPayload = buildSmartboardPayload(
+    dataset,
+    params.teacherName,
+    kurumlar
+  );
   const hydratedQuestions = await hydrateMissingSvgs(
     dataset.exam.id,
     rawPayload.questions

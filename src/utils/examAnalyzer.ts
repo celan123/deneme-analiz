@@ -13,6 +13,7 @@ import type {
   ValidOption,
 } from '../types/exam';
 import { gecerliSorular } from './iptalSoru';
+import { seciliSubede } from './subeler';
 
 /**
  * YARDIMCI 1: Öğrenci cevaplarını O(1) hızında erişilebilir belleğe (Map) alır.
@@ -55,7 +56,7 @@ export function analyzeOutcomes(
   classroomFilter?: string
 ): OutcomeAnalysis[] {
   const targetStudents = classroomFilter
-    ? dataset.students.filter((s) => s.classroom === classroomFilter)
+    ? dataset.students.filter((s) => seciliSubede(s, classroomFilter))
     : dataset.students;
   const sorular = gecerliSorular(dataset.questions);
 
@@ -143,7 +144,7 @@ export function calculateQuestionCorrelations(
   classroomFilter?: string
 ): QuestionCorrelation[] {
   const targetStudents = classroomFilter
-    ? dataset.students.filter((s) => s.classroom === classroomFilter)
+    ? dataset.students.filter((s) => seciliSubede(s, classroomFilter))
     : dataset.students;
   const sorular = gecerliSorular(dataset.questions);
 
@@ -228,7 +229,7 @@ export function analyzeItemQuality(
   classroomFilter?: string
 ): ItemQualityAnalysis[] {
   const targetStudents = classroomFilter
-    ? dataset.students.filter((s) => s.classroom === classroomFilter)
+    ? dataset.students.filter((s) => seciliSubede(s, classroomFilter))
     : dataset.students;
 
   if (targetStudents.length === 0 || dataset.questions.length === 0) {
@@ -405,7 +406,7 @@ export function analyzeBehaviorTelemetry(
   rapidGuessThresholdSeconds: number = 6
 ): TelemetryReport {
   const targetStudents = classroomFilter
-    ? dataset.students.filter((s) => s.classroom === classroomFilter)
+    ? dataset.students.filter((s) => seciliSubede(s, classroomFilter))
     : dataset.students;
   const sorular = gecerliSorular(dataset.questions);
 

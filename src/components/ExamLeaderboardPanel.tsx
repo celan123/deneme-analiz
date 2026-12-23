@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import type { ExamDataset } from '../types/exam';
 import { gecerliSorular } from '../utils/iptalSoru';
 import { buildLeaderboard } from '../utils/shadowRanking';
+import { seciliSubede } from '../utils/subeler';
 
 interface ExamLeaderboardPanelProps {
   dataset: ExamDataset;
@@ -19,8 +20,8 @@ export const ExamLeaderboardPanel: React.FC<ExamLeaderboardPanelProps> = ({
     const all = buildLeaderboard(dataset, includeGuests);
     if (!classroomFilter) return all;
     // Şube süzülünce sıra numaraları şube içinde yeniden verilir
-    const scoped = dataset.students.filter(
-      (s) => s.classroom === classroomFilter
+    const scoped = dataset.students.filter((s) =>
+      seciliSubede(s, classroomFilter)
     );
     const ids = new Set(scoped.map((s) => s.id));
     return buildLeaderboard(
@@ -94,7 +95,14 @@ export const ExamLeaderboardPanel: React.FC<ExamLeaderboardPanelProps> = ({
                       </span>
                     )}
                   </td>
-                  <td className="p-3 text-slate-600">{row.classroom}</td>
+                  <td className="p-3 text-slate-600">
+                    {row.classroom}
+                    {!classroomFilter && row.sube && (
+                      <span className="block text-[11px] text-slate-500">
+                        {row.sube.okul}
+                      </span>
+                    )}
+                  </td>
                   <td className="p-3 text-center font-bold text-emerald-700">
                     {row.correct_count}
                   </td>

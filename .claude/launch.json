@@ -1,0 +1,75 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "web-mock",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": [
+        "vite",
+        "--port",
+        "5199",
+        "--strictPort"
+      ],
+      "port": 5199
+    },
+    {
+      "name": "soru-onizleme",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": [
+        "vite",
+        "C:/Users/Muhammed/deneme-analiz/.claude/havuz-yenileme",
+        "--port",
+        "5201",
+        "--strictPort"
+      ],
+      "port": 5201
+    },
+    {
+      "name": "siniflar-deneme",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": [
+        "vite",
+        "C:/Users/Muhammed/AppData/Local/Temp/claude/s/546872303216/scratchpad/siniflar",
+        "--port",
+        "5203",
+        "--strictPort"
+      ],
+      "port": 5203,
+      "url": "http://127.0.0.1:5203"
+    },
+    {
+      "name": "ortak-deneme",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": [
+        "vite",
+        "C:/Users/Muhammed/AppData/Local/Temp/claude/s/546872303216/scratchpad/ortak",
+        "--port",
+        "5204",
+        "--strictPort"
+      ],
+      "port": 5204,
+      "url": "http://127.0.0.1:5204"
+    },
+    {
+      "name": "odev-deneme",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": [
+        "vite",
+        "C:/Users/Muhammed/AppData/Local/Temp/claude/s/546872303216/scratchpad/odev-deneme",
+        "--port",
+        "5205",
+        "--strictPort"
+      ],
+      "port": 5205,
+      "url": "http://127.0.0.1:5205"
+    },
+    {
+      "name": "ilk-adimlar-deneme",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "C:/Users/Muhammed/AppData/Local/Temp/claude/s/777437665546/scratchpad/lobi-deneme/baslat.mjs"
+      ],
+      "port": 5317
+    }
+  ]
+}

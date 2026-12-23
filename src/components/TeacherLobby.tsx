@@ -39,7 +39,11 @@ import {
   getExamScheduleState,
   toDatetimeLocalValue,
 } from '../utils/examSchedule';
-import { cokKurumlu, siniflariKurumlaraAyir } from '../utils/sinifBolumleri';
+import {
+  ayirtEdiciAdlar,
+  cokKurumlu,
+  siniflariKurumlaraAyir,
+} from '../utils/sinifBolumleri';
 import { sinifDavetMesaji } from '../utils/sinifDaveti';
 import { ExamAttendanceDrawer } from './ExamAttendanceDrawer';
 import { ExamWizard } from './ExamWizard';
@@ -412,6 +416,10 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
   }, [classrooms]);
 
   const cokKurum = useMemo(() => cokKurumlu(classrooms), [classrooms]);
+  const kurumAdlari = useMemo(
+    () => ayirtEdiciAdlar(classrooms.flatMap((c) => c.kurum ?? [])),
+    [classrooms]
+  );
   const digerCokKurum =
     new Set(schoolRooms.map((r) => r.school_name)).size > 1;
 
@@ -885,7 +893,7 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
               const atananKurumlar = cokKurum
                 ? siniflariKurumlaraAyir(
                     assignedIds.flatMap((cid) => roomNameMap.get(cid) ?? [])
-                  ).flatMap((b) => b.kurum?.ad ?? [])
+                  ).flatMap((b) => kurumAdlari.get(b.kurum?.id ?? '') ?? [])
                 : [];
               const canManage = canManageExam(ex);
               const status = (ex.status ?? 'PUBLISHED').toUpperCase();

@@ -176,7 +176,7 @@ export const SmartboardModeView: React.FC<SmartboardModeViewProps> = ({
 
           <div className="flex flex-wrap items-center gap-2">
             {/* ŞUBE FİLTRESİ */}
-            <div className="flex items-center gap-1 bg-slate-800 p-1 rounded-xl border border-slate-700">
+            <div className="flex flex-wrap items-center gap-1 bg-slate-800 p-1 rounded-xl border border-slate-700">
               <button
                 type="button"
                 onClick={() => handleClassChange('ALL')}

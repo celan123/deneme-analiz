@@ -5,6 +5,7 @@ import type {
   AgentQuestionInput,
   Exam,
   ExamDataset,
+  OgrenciKurumlari,
   ParticipationType,
   Question,
   Student,
@@ -12,6 +13,7 @@ import type {
   StudentCompletedAttempt,
   ValidOption,
 } from '../types/exam';
+import type { SinifKurumu } from '../types/classroom';
 import { generateExamCode } from '../utils/codeGenerator';
 import { inferGradeFromOutcomeCode } from '../utils/questionValidator';
 
@@ -251,6 +253,30 @@ export async function fetchExamDataset(examId: string): Promise<ExamDataset> {
     answers,
     answers_revealed: answerKey.revealed,
   };
+}
+
+/**
+ * Sonuçlardaki öğrencilerin kurumlarını getirir. Sınavın sahibine ve
+ * yöneticiye bütün öğrenciler, diğer öğretmenlere yalnızca kendi öğrencileri
+ * gelir. Kurumu bulunamayan öğrenci listede yoktur.
+ */
+export async function fetchOgrenciKurumlari(
+  examId: string
+): Promise<OgrenciKurumlari> {
+  if (!supabase) return new Map();
+  const { data, error } = await supabase.rpc('sinav_ogrenci_kurumlari', {
+    p_exam_id: examId,
+  });
+  if (error) throw error;
+  const bolumler = (data ?? []) as {
+    kurum: SinifKurumu;
+    ogrenciler: string[];
+  }[];
+  return new Map(
+    bolumler.flatMap(({ kurum, ogrenciler }) =>
+      ogrenciler.map((id): [string, SinifKurumu] => [id, kurum])
+    )
+  );
 }
 
 export type ExamResultsRefresh =

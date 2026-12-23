@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import type { ExamDataset, OptionChoice } from '../types/exam';
 import { gecerliSorular, iptalEdildi } from '../utils/iptalSoru';
+import { seciliSubede, subeAdi } from '../utils/subeler';
 import { SoruGovdesi } from './SoruGovdesi';
 import { KokluMetin } from './KokluMetin';
 
@@ -20,7 +21,7 @@ export const StudentReportCard: React.FC<StudentReportCardProps> = ({
   // Şube filtresine göre öğrencileri daralt ve Türkçe alfabetik sırala
   const sortedStudents = useMemo(() => {
     const filtered = classroomFilter
-      ? dataset.students.filter((s) => s.classroom === classroomFilter)
+      ? dataset.students.filter((s) => seciliSubede(s, classroomFilter))
       : dataset.students;
 
     return [...filtered].sort((a, b) =>
@@ -171,7 +172,7 @@ export const StudentReportCard: React.FC<StudentReportCardProps> = ({
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 sm:max-w-[55%]">
           <label
             htmlFor="student-select"
             className="text-xs font-semibold text-slate-500 uppercase tracking-wider shrink-0"
@@ -182,11 +183,12 @@ export const StudentReportCard: React.FC<StudentReportCardProps> = ({
             id="student-select"
             value={effectiveStudentId}
             onChange={(e) => setSelectedStudentId(e.target.value)}
-            className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm font-semibold text-slate-800 shadow-xs focus:border-indigo-500 focus:outline-none cursor-pointer"
+            className="min-w-0 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm font-semibold text-slate-800 shadow-xs focus:border-indigo-500 focus:outline-none cursor-pointer"
           >
             {sortedStudents.map((stu) => (
               <option key={stu.id} value={stu.id}>
-                {stu.full_name} ({stu.classroom})
+                {stu.full_name} (
+                {classroomFilter ? stu.classroom : subeAdi(stu)})
               </option>
             ))}
           </select>
@@ -202,6 +204,11 @@ export const StudentReportCard: React.FC<StudentReportCardProps> = ({
           <span className="text-xl font-black text-slate-900 mt-1 block">
             {currentStudent.classroom}
           </span>
+          {currentStudent.sube && (
+            <span className="text-xs font-semibold text-slate-600 block">
+              {currentStudent.sube.okul}
+            </span>
+          )}
         </div>
         <div className="p-4 rounded-xl bg-emerald-50/70 border border-emerald-200">
           <span className="text-xs text-emerald-700 block font-semibold uppercase tracking-wider">

@@ -41,7 +41,10 @@ export function siniflariKurumlaraAyir<T extends BolunenSinif>(
   return [...bolumler.values()].sort(
     (a, b) =>
       okullarOnce(a.kurum, b.kurum) ||
-      (a.kurum?.ad ?? '').localeCompare(b.kurum?.ad ?? '', 'tr')
+      (a.kurum?.ad ?? '').localeCompare(b.kurum?.ad ?? '', 'tr') ||
+      // Aynı adlı okulların sırası her ekranda aynı olsun
+      (a.kurum?.ilce ?? '').localeCompare(b.kurum?.ilce ?? '', 'tr') ||
+      (a.kurum?.il ?? '').localeCompare(b.kurum?.il ?? '', 'tr')
   );
 }
 
@@ -67,6 +70,20 @@ export function kurumlariIllereAyir<T>(
     }));
 }
 
+/**
+ * Kurumların ekrana yazılan adları. Aynı adı taşıyanlar ilçesiyle, ilçe de
+ * aynıysa iliyle ayrılır: "Atatürk Ortaokulu, Kurtalan".
+ */
+export const ayirtEdiciAdlar = (kurumlar: SinifKurumu[]): Map<string, string> =>
+  new Map(
+    kurumlar.map(({ id, ad, il, ilce }) => {
+      const adaslar = kurumlar.filter((k) => k.ad === ad && k.id !== id);
+      if (adaslar.length === 0) return [id, ad];
+      const yer = adaslar.some((k) => k.ilce === ilce) ? `${ilce}/${il}` : ilce;
+      return [id, `${ad}, ${yer}`];
+    })
+  );
+
 /** Birden çok kurumun sınıfını gören kişiye sınıf adının yanında kurumu da yazılır. */
 export const cokKurumlu = (siniflar: BolunenSinif[]): boolean =>
   new Set(siniflar.map((s) => s.kurum?.id)).size > 1;
@@ -78,7 +95,11 @@ export function sinifAdlari(
 ): string {
   const adlar = (liste: BolunenSinif[]) => liste.map((s) => s.name).join(', ');
   if (!kurumuYaz) return adlar(siniflar);
+  const kurumAdlari = ayirtEdiciAdlar(siniflar.flatMap((s) => s.kurum ?? []));
   return siniflariKurumlaraAyir(siniflar)
-    .map((b) => `${b.kurum?.ad ?? 'Kurumu seçilmemiş'}: ${adlar(b.siniflar)}`)
+    .map((b) => {
+      const kurum = kurumAdlari.get(b.kurum?.id ?? '') ?? 'Kurumu seçilmemiş';
+      return `${kurum}: ${adlar(b.siniflar)}`;
+    })
     .join(' · ');
 }

@@ -13,6 +13,11 @@ import {
   formatCountdown,
   getExamScheduleState,
 } from '../utils/examSchedule';
+import {
+  ayirtEdiciAdlar,
+  cokKurumlu,
+  siniflariKurumlaraAyir,
+} from '../utils/sinifBolumleri';
 
 interface ExamAttendanceDrawerProps {
   exam: Exam;
@@ -189,6 +194,29 @@ export const ExamAttendanceDrawer: React.FC<ExamAttendanceDrawerProps> = ({
     );
   }, [students, phase]);
 
+  // Sınav birden çok okula atandıysa şubeler okul okul durur ve okuluyla
+  // yazılır: iki okulun 5-A'sı karışmasın. Okulu, öğretmenin sınıf listesinden
+  // gelir; listesinde olmayan sınıfın okulu yazılmaz.
+  const { okulBolumleri, okulAdlari } = useMemo(() => {
+    const sekmeler = classTabs.map((t) => ({
+      ...t,
+      kurum: assignedClassrooms.find((c) => c.id === t.id)?.kurum ?? null,
+    }));
+    const okulAdlari = new Map<string, string>();
+    if (!cokKurumlu(sekmeler)) return { okulBolumleri: null, okulAdlari };
+    const adlar = ayirtEdiciAdlar(sekmeler.flatMap((t) => t.kurum ?? []));
+    for (const { id, kurum } of sekmeler) {
+      const ad = adlar.get(kurum?.id ?? '');
+      if (ad) okulAdlari.set(id, ad);
+    }
+    return { okulBolumleri: siniflariKurumlaraAyir(sekmeler), okulAdlari };
+  }, [classTabs, assignedClassrooms]);
+
+  const okulluAd = (sinifId: string, ad: string): string => {
+    const okul = okulAdlari.get(sinifId);
+    return okul ? `${ad} · ${okul}` : ad;
+  };
+
   const visible = useMemo(
     () =>
       selectedClassId === 'ALL'
@@ -229,7 +257,10 @@ export const ExamAttendanceDrawer: React.FC<ExamAttendanceDrawerProps> = ({
   const selectedLabel =
     selectedClassId === 'ALL'
       ? 'Tüm Atanan Sınıflar'
-      : (classTabs.find((t) => t.id === selectedClassId)?.name ?? '');
+      : okulluAd(
+          selectedClassId,
+          classTabs.find((t) => t.id === selectedClassId)?.name ?? ''
+        );
 
   // Hatırlatma yalnızca sınava henüz hiç girmeyenler için
   const notEntered = visible.filter(
@@ -313,7 +344,7 @@ export const ExamAttendanceDrawer: React.FC<ExamAttendanceDrawerProps> = ({
           <span className="font-bold text-slate-900">{s.fullName}</span>
           {selectedClassId === 'ALL' && (
             <span className="ml-1.5 text-[10px] text-slate-500 font-semibold">
-              ({s.classroomName})
+              ({okulluAd(s.classroomId, s.classroomName)})
             </span>
           )}
           {detail && (
@@ -328,6 +359,33 @@ export const ExamAttendanceDrawer: React.FC<ExamAttendanceDrawerProps> = ({
           {v.label}
         </span>
       </div>
+    );
+  };
+
+  const renderTab = (t: (typeof classTabs)[number]) => {
+    const active =
+      selectedClassId === t.id ||
+      (classTabs.length === 1 && selectedClassId === 'ALL');
+    return (
+      <button
+        key={t.id}
+        type="button"
+        onClick={() => setSelectedClassId(t.id)}
+        className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-all flex items-center gap-1.5 ${
+          active
+            ? 'bg-indigo-600 text-white shadow-xs'
+            : 'bg-white border border-slate-300 text-slate-700 hover:border-indigo-400'
+        }`}
+      >
+        <span>{t.name}</span>
+        <span
+          className={`px-1.5 py-0.5 rounded text-[10px] font-black ${
+            active ? 'bg-indigo-500 text-white' : 'bg-slate-100 text-slate-600'
+          }`}
+        >
+          {t.done}/{t.total}
+        </span>
+      </button>
     );
   };
 
@@ -390,7 +448,13 @@ export const ExamAttendanceDrawer: React.FC<ExamAttendanceDrawerProps> = ({
 
         {/* ŞUBE SEKMELERİ */}
         {classTabs.length > 0 && (
-          <div className="px-6 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center gap-2">
+          <div
+            className={`px-6 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap ${
+              okulBolumleri
+                ? 'items-end gap-x-5 gap-y-3 max-h-[30vh] overflow-y-auto shrink-0'
+                : 'items-center gap-2'
+            }`}
+          >
             {classTabs.length > 1 && (
               <button
                 type="button"
@@ -405,32 +469,18 @@ export const ExamAttendanceDrawer: React.FC<ExamAttendanceDrawerProps> = ({
               </button>
             )}
 
-            {classTabs.map((t) => {
-              const active =
-                selectedClassId === t.id ||
-                (classTabs.length === 1 && selectedClassId === 'ALL');
-              return (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => setSelectedClassId(t.id)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-all flex items-center gap-1.5 ${
-                    active
-                      ? 'bg-indigo-600 text-white shadow-xs'
-                      : 'bg-white border border-slate-300 text-slate-700 hover:border-indigo-400'
-                  }`}
-                >
-                  <span>{t.name}</span>
-                  <span
-                    className={`px-1.5 py-0.5 rounded text-[10px] font-black ${
-                      active ? 'bg-indigo-500 text-white' : 'bg-slate-100 text-slate-600'
-                    }`}
-                  >
-                    {t.done}/{t.total}
-                  </span>
-                </button>
-              );
-            })}
+            {okulBolumleri
+              ? okulBolumleri.map((b) => (
+                  <div key={b.kurum?.id ?? 'okulsuz'} className="space-y-1.5">
+                    <p className="text-xs font-bold text-slate-600">
+                      {okulAdlari.get(b.siniflar[0].id) ?? 'Diğer sınıflar'}
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      {b.siniflar.map(renderTab)}
+                    </div>
+                  </div>
+                ))
+              : classTabs.map(renderTab)}
           </div>
         )}
 

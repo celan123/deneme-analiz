@@ -11,8 +11,14 @@ import {
   analyzeOutcomes,
   calculateQuestionCorrelations,
 } from '../utils/examAnalyzer';
+import { useOgrenciKurumlari } from '../hooks/useOgrenciKurumlari';
 import { sinavBittiMi } from '../utils/examSchedule';
 import { gecerliSorular, iptalEdildi } from '../utils/iptalSoru';
+import {
+  seciliSubede,
+  subeBolumleri,
+  subeleriOkullaAyir,
+} from '../utils/subeler';
 import { IptalBilgisi } from './IptalBilgisi';
 import { SoruGovdesi } from './SoruGovdesi';
 import { SoruIptalPenceresi } from './SoruIptalPenceresi';
@@ -49,6 +55,9 @@ export const ExamAnalyticsDashboard: React.FC<ExamAnalyticsDashboardProps> = ({
     useState<QuestionCorrelation | null>(null);
   // İptal ya da geri alma onayı bekleyen sorunun kimliği
   const [onaydakiSoruId, setOnaydakiSoruId] = useState<string | null>(null);
+  const { kurumlar, yuklenemedi: okulBilgisiYok } = useOgrenciKurumlari(
+    dataset.exam.id
+  );
 
   // Resmi / Misafir (Gölge) katılımcı izolasyonu
   const guestCount = useMemo(
@@ -60,25 +69,34 @@ export const ExamAnalyticsDashboard: React.FC<ExamAnalyticsDashboardProps> = ({
   const officialCount = dataset.students.length - guestCount;
 
   const scopedDataset = useMemo<ExamDataset>(() => {
-    if (includeGuests) return dataset;
+    if (includeGuests) {
+      return {
+        ...dataset,
+        students: subeleriOkullaAyir(dataset.students, kurumlar),
+      };
+    }
     const allowedStudents = dataset.students.filter(
       (s) => (s.participation_type ?? 'OFFICIAL') === 'OFFICIAL'
     );
     const allowedIds = new Set(allowedStudents.map((s) => s.id));
     return {
       ...dataset,
-      students: allowedStudents,
+      students: subeleriOkullaAyir(allowedStudents, kurumlar),
       answers: dataset.answers.filter((a) => allowedIds.has(a.student_id)),
     };
-  }, [dataset, includeGuests]);
+  }, [dataset, includeGuests, kurumlar]);
 
-  const classrooms = useMemo(() => {
-    const unique = new Set(scopedDataset.students.map((s) => s.classroom));
-    return Array.from(unique).sort();
-  }, [scopedDataset.students]);
-
-  const activeFilter =
-    selectedClassroom === 'ALL' ? undefined : selectedClassroom;
+  const subeler = useMemo(
+    () => subeBolumleri(scopedDataset.students),
+    [scopedDataset.students]
+  );
+  const seciliBolum = subeler.find(
+    (b) =>
+      b.anahtar === selectedClassroom ||
+      b.subeler.some((s) => s.anahtar === selectedClassroom)
+  );
+  // Okul bilgisi şube seçildikten sonra geldiyse eski seçim listede yoktur
+  const activeFilter = seciliBolum ? selectedClassroom : undefined;
 
   // 4 Analiz Motorunu Seçili Kapsam (Sadece Resmi veya Büyük Sıralama) Üzerinde Çalıştır
   const outcomeResults = useMemo(
@@ -128,7 +146,7 @@ export const ExamAnalyticsDashboard: React.FC<ExamAnalyticsDashboardProps> = ({
 
   const filteredStudentCount = useMemo(() => {
     if (!activeFilter) return scopedDataset.students.length;
-    return scopedDataset.students.filter((s) => s.classroom === activeFilter)
+    return scopedDataset.students.filter((s) => seciliSubede(s, activeFilter))
       .length;
   }, [scopedDataset.students, activeFilter]);
 
@@ -257,30 +275,61 @@ export const ExamAnalyticsDashboard: React.FC<ExamAnalyticsDashboardProps> = ({
             </button>
 
             {/* ŞUBE KAPSAM SEÇİCİ */}
-            <div className="flex items-center gap-3 bg-slate-800/80 backdrop-blur-md p-2 rounded-xl border border-slate-700 shadow-inner">
-              <label
-                htmlFor="classroom-select"
-                className="text-xs font-semibold text-slate-300 uppercase tracking-wider pl-2"
-              >
-                Şube:
-              </label>
-              <select
-                id="classroom-select"
-                value={selectedClassroom}
-                onChange={(e) => {
-                  setSelectedClassroom(e.target.value);
-                  setActiveCorrelation(null);
-                }}
-                className="rounded-lg bg-slate-900 border border-slate-700 px-3 py-2 text-sm font-medium text-white shadow-sm focus:border-indigo-500 focus:outline-none cursor-pointer"
-              >
-                <option value="ALL">Tümü ({scopedDataset.students.length})</option>
-                {classrooms.map((cls) => (
-                  <option key={cls} value={cls}>
-                    {cls} Şubesi
+            <div className="max-w-full bg-slate-800/80 backdrop-blur-md p-2 rounded-xl border border-slate-700 shadow-inner">
+              <div className="flex items-center gap-3">
+                <label
+                  htmlFor="classroom-select"
+                  className="text-xs font-semibold text-slate-300 uppercase tracking-wider pl-2"
+                >
+                  Şube:
+                </label>
+                <select
+                  id="classroom-select"
+                  value={activeFilter ?? 'ALL'}
+                  onChange={(e) => {
+                    setSelectedClassroom(e.target.value);
+                    setActiveCorrelation(null);
+                  }}
+                  className="min-w-0 rounded-lg bg-slate-900 border border-slate-700 px-3 py-2 text-sm font-medium text-white shadow-sm focus:border-indigo-500 focus:outline-none cursor-pointer"
+                >
+                  <option value="ALL">
+                    Tümü ({scopedDataset.students.length})
                   </option>
-                ))}
-              </select>
+                  {subeler.map((bolum) => {
+                    const secenekler = bolum.subeler.map((s) => (
+                      <option key={s.anahtar} value={s.anahtar}>
+                        {s.ad} Şubesi
+                      </option>
+                    ));
+                    if (!bolum.okul) return secenekler;
+                    return (
+                      <optgroup
+                        key={bolum.anahtar ?? 'belirsiz'}
+                        label={bolum.okul}
+                      >
+                        {bolum.anahtar && bolum.subeler.length > 1 && (
+                          <option value={bolum.anahtar}>
+                            Bütün şubeler ({bolum.ogrenciSayisi})
+                          </option>
+                        )}
+                        {secenekler}
+                      </optgroup>
+                    );
+                  })}
+                </select>
+              </div>
+              {seciliBolum?.okul && (
+                <p className="mt-1.5 w-0 min-w-full px-2 text-sm font-semibold text-indigo-200">
+                  {seciliBolum.okul}
+                </p>
+              )}
             </div>
+            {okulBilgisiYok && (
+              <p className="w-0 min-w-full text-xs font-semibold text-amber-200">
+                Okul bilgisi yüklenemedi. Farklı okulların aynı adlı şubeleri
+                birlikte sayılmış olabilir.
+              </p>
+            )}
           </div>
         </div>
       </header>
