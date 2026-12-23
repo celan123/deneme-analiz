@@ -50,6 +50,8 @@ export interface Question {
   svg_code?: string | null;
   solution?: string | null;
   distractor_analysis?: Partial<Record<ValidOption, string>> | null;
+  /** Dolu ise soru bu sınavda iptal edilmiştir (bkz. utils/iptalSoru.ts). */
+  iptal_nedeni?: string | null;
 }
 export type ParticipationType = 'OFFICIAL' | 'GUEST';
 

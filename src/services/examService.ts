@@ -120,6 +120,7 @@ interface AnswerKeyEntry {
   correct_option: ValidOption;
   solution: string | null;
   distractor_analysis: Question['distractor_analysis'];
+  iptal_nedeni?: string | null;
 }
 
 interface AnswerKeyResult {
@@ -156,9 +157,29 @@ function applyAnswerKey(
           correct_option: entry.correct_option,
           solution: entry.solution,
           distractor_analysis: entry.distractor_analysis,
+          iptal_nedeni: entry.iptal_nedeni ?? null,
         }
       : q;
   });
+}
+
+/**
+ * Bitmiş sınavda soruyu iptal eder; neden null ise iptali geri alır.
+ * Yetkiyi ve sınavın bittiğini veritabanı denetler. Kaydedilen nedeni döndürür.
+ */
+export async function soruIptaliKaydet(
+  examId: string,
+  questionId: string,
+  neden: string | null
+): Promise<string | null> {
+  if (!supabase) throw new Error('Supabase bağlantısı hazır değil.');
+  const { data, error } = await supabase.rpc('sinav_sorusu_iptal', {
+    p_exam_id: examId,
+    p_question_id: questionId,
+    p_neden: neden,
+  });
+  if (error) throw error;
+  return (data as string | null) ?? null;
 }
 
 /**

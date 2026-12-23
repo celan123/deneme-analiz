@@ -31,6 +31,8 @@ export interface SmartboardQuestionItem {
   options: Partial<Record<ValidOption, string>>;
   correct_option: ValidOption;
   solution_text: string | null;
+  /** Dolu ise soru bu sınavda iptal edilmiştir (eski paketlerde alan yoktur) */
+  iptal_nedeni?: string | null;
   statsByClass: Record<string, SmartboardClassQuestionStat>;
 }
 
@@ -299,6 +301,7 @@ export function buildSmartboardPayload(
       options: q.options ?? {},
       correct_option: correctOption,
       solution_text: q.solution_text ?? q.solution ?? null,
+      iptal_nedeni: q.iptal_nedeni ?? null,
       statsByClass,
     };
   });

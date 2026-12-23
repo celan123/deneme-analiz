@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import type { SmartboardPayload } from '../services/smartboardService';
 import type { ValidOption } from '../types/exam';
+import { iptalEdildi } from '../utils/iptalSoru';
 import {
   loadSmartboardView,
   saveSmartboardView,
@@ -65,6 +66,8 @@ export const SmartboardModeView: React.FC<SmartboardModeViewProps> = ({
       return list.sort((a, b) => a.question_number - b.question_number);
     }
     return list.sort((a, b) => {
+      // İptal edilen soru hata sıralamasına girmez, sona kalır
+      if (iptalEdildi(a) !== iptalEdildi(b)) return iptalEdildi(a) ? 1 : -1;
       const rateA = a.statsByClass[selectedClass]?.missRate ?? 0;
       const rateB = b.statsByClass[selectedClass]?.missRate ?? 0;
       if (rateB !== rateA) return rateB - rateA;
@@ -266,7 +269,13 @@ export const SmartboardModeView: React.FC<SmartboardModeViewProps> = ({
                   Soru {currentQ.question_number}
                 </span>
 
-                {stat.total > 0 && (
+                {iptalEdildi(currentQ) && (
+                  <span className="px-3 py-1.5 rounded-xl text-xs font-extrabold border bg-amber-100 text-amber-900 border-amber-300">
+                    İptal Edildi
+                  </span>
+                )}
+
+                {stat.total > 0 && !iptalEdildi(currentQ) && (
                   <span
                     className={`px-3 py-1.5 rounded-xl text-xs font-extrabold border ${
                       stat.missRate >= 50
@@ -298,10 +307,16 @@ export const SmartboardModeView: React.FC<SmartboardModeViewProps> = ({
                 }`}
               >
                 {revealAnswer
-                  ? `✓ Doğru Cevap: ${currentQ.correct_option} (Gizle)`
+                  ? `${iptalEdildi(currentQ) ? 'Anahtardaki Cevap' : '✓ Doğru Cevap'}: ${currentQ.correct_option} (Gizle)`
                   : '👁 Cevabı ve Dağılımı Göster'}
               </button>
             </div>
+
+            {iptalEdildi(currentQ) && (
+              <p className="px-5 sm:px-7 py-3 border-b border-amber-200 bg-amber-50 text-base text-amber-950 leading-relaxed">
+                <strong>Bu soru iptal edildi:</strong> {currentQ.iptal_nedeni}
+              </p>
+            )}
 
             {/* TAM PANEL YAZIM ALANI: KAZANIM + SVG + SORU KÖKÜ + ŞIKLAR + ÇÖZÜM + BOŞ İŞLEM ALANI */}
             <div className="flex-1 p-5 sm:p-7">
@@ -477,6 +492,7 @@ export const SmartboardModeView: React.FC<SmartboardModeViewProps> = ({
               {orderedQuestions.map((q, idx) => {
                 const qStat = q.statsByClass[selectedClass];
                 const miss = qStat?.missRate ?? 0;
+                const iptal = iptalEdildi(q);
                 const isActive = idx === safeIndex;
                 const hasDrawing = (drawingsByQuestion[q.id]?.length ?? 0) > 0;
 
@@ -505,7 +521,19 @@ export const SmartboardModeView: React.FC<SmartboardModeViewProps> = ({
                       </span>
                     </div>
 
-                    {qStat && qStat.total > 0 && (
+                    {iptal && (
+                      <span
+                        className={`px-2 py-0.5 rounded-lg text-[11px] font-black shrink-0 ${
+                          isActive
+                            ? 'bg-white/20 text-white'
+                            : 'bg-amber-100 text-amber-900'
+                        }`}
+                      >
+                        İptal
+                      </span>
+                    )}
+
+                    {!iptal && qStat && qStat.total > 0 && (
                       <span
                         className={`px-2 py-0.5 rounded-lg text-[11px] font-black shrink-0 ${
                           isActive

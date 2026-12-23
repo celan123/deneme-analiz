@@ -21,7 +21,7 @@ import { useKurumDurumu } from './contexts/useKurumDurumu';
 import rawExamData from './data/mockExamData.json';
 import { isSupabaseConfigured } from './lib/supabase';
 import { startServerClockSync } from './lib/serverClock';
-import {  fetchAllExams,  fetchExamDataset,  refreshExamResults,  submitStudentExam,} from './services/examService';
+import {  fetchAllExams,  fetchExamDataset,  refreshExamResults,  soruIptaliKaydet,  submitStudentExam,} from './services/examService';
 import { QuestionReviewPanel } from './components/QuestionReviewPanel';
 import { gulGosterilsinMi } from './components/GulKarsilama';
 import type { SmartboardPayload } from './services/smartboardService';
@@ -449,6 +449,24 @@ function App() {
     return null;
   };
 
+  // Bitmiş sınavda soruyu iptal eder; neden null ise iptali geri alır.
+  // Sonuçlar soru listesinden hesaplandığı için ekran kendiliğinden yenilenir.
+  const handleSoruIptali = async (soruId: string, neden: string | null) => {
+    if (!dataset) return;
+    const examId = dataset.exam.id;
+    const kayitliNeden = await soruIptaliKaydet(examId, soruId, neden);
+    setDataset((prev) =>
+      prev?.exam.id === examId
+        ? {
+            ...prev,
+            questions: prev.questions.map((q) =>
+              q.id === soruId ? { ...q, iptal_nedeni: kayitliNeden } : q
+            ),
+          }
+        : prev
+    );
+  };
+
   const handleExamCreated = async (newExamId: string) => {
     await loadExamsAndDataset(newExamId);
     navigateTo('TEACHER_LOBBY', { isPreviewMode: false });
@@ -736,7 +754,15 @@ function App() {
               </span>
             )}
           </div>
-          <ExamAnalyticsDashboard key={dataset.exam.id} dataset={dataset} />
+          <ExamAnalyticsDashboard
+            key={dataset.exam.id}
+            dataset={dataset}
+            onSoruIptali={
+              isLiveDb && (isAdmin || dataset.exam.owner_id === userId)
+                ? handleSoruIptali
+                : undefined
+            }
+          />
         </div>
       ) : (viewMode === 'STUDENT_LOBBY' || studentFallsBackToLobby) && user ? (
         <StudentLobby

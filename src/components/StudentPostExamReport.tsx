@@ -4,7 +4,9 @@ import type {
   Student,
   StudentAnswer,
 } from '../types/exam';
+import { gecerliSorular, iptalEdildi } from '../utils/iptalSoru';
 import { calculateShadowRanking } from '../utils/shadowRanking';
+import { IptalBilgisi } from './IptalBilgisi';
 import { SoruGovdesi } from './SoruGovdesi';
 import { Logo } from './Logo';
 import { KokluMetin } from './KokluMetin';
@@ -82,8 +84,9 @@ export const StudentPostExamReport: React.FC<StudentPostExamReportProps> = ({
 
       const isCorrect = selected === q.correct_option;
       const isBlank = selected === null;
+      const iptal = iptalEdildi(q);
 
-      if (!isCorrect) {
+      if (!iptal && !isCorrect) {
         let entry = missedOutcomesMap.get(q.outcome_code);
         if (!entry) {
           entry = {
@@ -108,6 +111,7 @@ export const StudentPostExamReport: React.FC<StudentPostExamReportProps> = ({
         changes,
         isCorrect,
         isBlank,
+        iptal,
         misconceptionNote,
       };
     });
@@ -124,7 +128,7 @@ export const StudentPostExamReport: React.FC<StudentPostExamReportProps> = ({
       rapidGuessCount,
       missedOutcomes: Array.from(missedOutcomesMap.values()),
       details,
-      wrongOrBlankItems: details.filter((d) => !d.isCorrect),
+      wrongOrBlankItems: details.filter((d) => !d.iptal && !d.isCorrect),
     };
   }, [answers, dataset.questions]);
 
@@ -235,7 +239,7 @@ export const StudentPostExamReport: React.FC<StudentPostExamReportProps> = ({
             {ranking.target.correct_count}
           </p>
           <span className="text-[11px] text-slate-400">
-            / {dataset.questions.length} soru
+            / {gecerliSorular(dataset.questions).length} soru
           </span>
         </div>
         <div className="bg-white p-4 rounded-xl border border-rose-200 shadow-xs">
@@ -272,6 +276,8 @@ export const StudentPostExamReport: React.FC<StudentPostExamReportProps> = ({
           </span>
         </div>
       </div>
+
+      <IptalBilgisi sorular={dataset.questions} kime="OGRENCI" />
 
       {/* RESMİ / GÖLGE SIRALAMA VE BÜYÜK SIRALAMA MOTORU */}
       <section

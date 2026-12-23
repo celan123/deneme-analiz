@@ -6,6 +6,7 @@ import type {
   Student,
   StudentAnswer,
 } from '../types/exam';
+import { gecerliSorular } from './iptalSoru';
 
 function round2(val: number): number {
   return Math.round(val * 100) / 100;
@@ -23,10 +24,11 @@ export function maskStudentName(fullName: string): string {
 }
 
 function buildScoredParticipants(dataset: ExamDataset): RankedParticipant[] {
+  const sorular = gecerliSorular(dataset.questions);
   const questionCorrectMap = new Map(
-    dataset.questions.map((q) => [q.id, q.correct_option])
+    sorular.map((q) => [q.id, q.correct_option])
   );
-  const totalQuestions = dataset.questions.length;
+  const totalQuestions = sorular.length;
   const penalty = dataset.exam.wrong_penalty_ratio;
 
   const answersByStudent = new Map<string, StudentAnswer[]>();

@@ -1,5 +1,6 @@
 import React, { useMemo } from 'react';
 import type { ExamDataset } from '../types/exam';
+import { gecerliSorular } from '../utils/iptalSoru';
 import { buildLeaderboard } from '../utils/shadowRanking';
 
 interface ExamLeaderboardPanelProps {
@@ -32,7 +33,7 @@ export const ExamLeaderboardPanel: React.FC<ExamLeaderboardPanelProps> = ({
     );
   }, [dataset, includeGuests, classroomFilter]);
 
-  const totalQuestions = dataset.questions.length;
+  const totalQuestions = gecerliSorular(dataset.questions).length;
   const avgNet =
     rows.length > 0
       ? Math.round(

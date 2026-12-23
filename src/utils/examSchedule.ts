@@ -39,6 +39,15 @@ export function getExamScheduleState(
   };
 }
 
+/** Sınav bitti mi? Veritabanındaki exam_answers_open ile aynı kural. */
+export function sinavBittiMi(
+  exam: Pick<Exam, 'status' | 'ends_at'>,
+  nowMs: number = serverNow()
+): boolean {
+  if (exam.status === 'CLOSED' || !exam.ends_at) return true;
+  return nowMs >= new Date(exam.ends_at).getTime();
+}
+
 export function formatCountdown(ms: number): string {
   const totalSec = Math.max(0, Math.floor(ms / 1000));
   const days = Math.floor(totalSec / 86400);

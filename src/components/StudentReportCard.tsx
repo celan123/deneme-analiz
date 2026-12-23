@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import type { ExamDataset, OptionChoice } from '../types/exam';
+import { gecerliSorular, iptalEdildi } from '../utils/iptalSoru';
 import { SoruGovdesi } from './SoruGovdesi';
 import { KokluMetin } from './KokluMetin';
 
@@ -73,16 +74,19 @@ export const StudentReportCard: React.FC<StudentReportCardProps> = ({
       const selected = studentAnswers.get(q.id) ?? null;
       const isCorrect = selected === q.correct_option;
       const isBlank = selected === null;
+      const iptal = iptalEdildi(q);
 
-      if (isBlank) {
-        blankCount++;
-      } else if (isCorrect) {
-        correctCount++;
-      } else {
-        wrongCount++;
+      if (!iptal) {
+        if (isBlank) {
+          blankCount++;
+        } else if (isCorrect) {
+          correctCount++;
+        } else {
+          wrongCount++;
+        }
       }
 
-      if (!isCorrect) {
+      if (!iptal && !isCorrect) {
         let entry = missedOutcomesMap.get(q.outcome_code);
         if (!entry) {
           entry = {
@@ -114,18 +118,20 @@ export const StudentReportCard: React.FC<StudentReportCardProps> = ({
         selectedOption: selected,
         isCorrect,
         isBlank,
+        iptal,
         misconceptionNote,
         solution: q.solution ?? null,
       };
     });
 
     const diagnosticItems = detailedAnswers.filter(
-      (ans) => !ans.isCorrect && (ans.misconceptionNote || ans.solution)
+      (ans) =>
+        !ans.iptal && !ans.isCorrect && (ans.misconceptionNote || ans.solution)
     );
 
     const netScore =
       correctCount - wrongCount * dataset.exam.wrong_penalty_ratio;
-    const totalQuestions = dataset.questions.length;
+    const totalQuestions = gecerliSorular(dataset.questions).length;
     const successPercentage =
       totalQuestions > 0
         ? Math.round((correctCount / totalQuestions) * 100)
@@ -381,12 +387,16 @@ export const StudentReportCard: React.FC<StudentReportCardProps> = ({
                   <td className="p-3 font-mono font-semibold text-indigo-700">
                     {ans.outcomeCode}
                   </td>
-                  <td className="p-3 text-center font-extrabold text-emerald-700">
+                  <td
+                    className={`p-3 text-center font-extrabold ${
+                      ans.iptal ? 'text-slate-400' : 'text-emerald-700'
+                    }`}
+                  >
                     {ans.correctOption}
                   </td>
                   <td
                     className={`p-3 text-center font-extrabold ${
-                      ans.isBlank
+                      ans.isBlank || ans.iptal
                         ? 'text-slate-400'
                         : ans.isCorrect
                           ? 'text-emerald-700'
@@ -396,7 +406,11 @@ export const StudentReportCard: React.FC<StudentReportCardProps> = ({
                     {ans.isBlank ? 'Boş' : ans.selectedOption}
                   </td>
                   <td className="p-3 text-center">
-                    {ans.isCorrect ? (
+                    {ans.iptal ? (
+                      <span className="px-2.5 py-0.5 rounded-md bg-amber-100 text-amber-900 font-semibold">
+                        İptal
+                      </span>
+                    ) : ans.isCorrect ? (
                       <span className="px-2.5 py-0.5 rounded-md bg-emerald-100 text-emerald-800 font-semibold">
                         Doğru
                       </span>

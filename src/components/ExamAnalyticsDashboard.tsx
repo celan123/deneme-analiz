@@ -11,7 +11,11 @@ import {
   analyzeOutcomes,
   calculateQuestionCorrelations,
 } from '../utils/examAnalyzer';
+import { sinavBittiMi } from '../utils/examSchedule';
+import { gecerliSorular, iptalEdildi } from '../utils/iptalSoru';
+import { IptalBilgisi } from './IptalBilgisi';
 import { SoruGovdesi } from './SoruGovdesi';
+import { SoruIptalPenceresi } from './SoruIptalPenceresi';
 import { StudentReportCard } from './StudentReportCard';
 import { ExamLeaderboardPanel } from './ExamLeaderboardPanel';
 import { TelemetryPanel } from './TelemetryPanel';
@@ -19,6 +23,11 @@ import { KokluMetin } from './KokluMetin';
 
 interface ExamAnalyticsDashboardProps {
   dataset: ExamDataset;
+  /**
+   * Soruyu nedeniyle iptal eder; neden null ise iptali geri alır. Yalnızca
+   * sınavın sahibine ve yöneticiye verilir, diğerlerinde düğme görünmez.
+   */
+  onSoruIptali?: (soruId: string, neden: string | null) => Promise<void>;
 }
 
 type ActiveTab =
@@ -31,12 +40,15 @@ type ActiveTab =
 
 export const ExamAnalyticsDashboard: React.FC<ExamAnalyticsDashboardProps> = ({
   dataset,
+  onSoruIptali,
 }) => {
   const [selectedClassroom, setSelectedClassroom] = useState<string>('ALL');
   const [includeGuests, setIncludeGuests] = useState<boolean>(false);
   const [activeTab, setActiveTab] = useState<ActiveTab>('LEADERBOARD');
   const [activeCorrelation, setActiveCorrelation] =
     useState<QuestionCorrelation | null>(null);
+  // İptal ya da geri alma onayı bekleyen sorunun kimliği
+  const [onaydakiSoruId, setOnaydakiSoruId] = useState<string | null>(null);
 
   // Resmi / Misafir (Gölge) katılımcı izolasyonu
   const guestCount = useMemo(
@@ -89,9 +101,10 @@ export const ExamAnalyticsDashboard: React.FC<ExamAnalyticsDashboardProps> = ({
     [scopedDataset, activeFilter]
   );
 
+  // İptal edilenler dışındaki sorular
   const sortedQuestions = useMemo(
     () =>
-      [...scopedDataset.questions].sort(
+      gecerliSorular(scopedDataset.questions).sort(
         (a, b) => a.question_number - b.question_number
       ),
     [scopedDataset.questions]
@@ -124,16 +137,20 @@ export const ExamAnalyticsDashboard: React.FC<ExamAnalyticsDashboardProps> = ({
     [outcomeResults]
   );
 
-  const problematicQuestionCount = useMemo(
-    () =>
-      itemQualityResults.filter(
-        (q) =>
-          q.quality_status === 'DEFECTIVE' ||
+  const problematicQuestionCount = useMemo(() => {
+    const gecerliIdler = new Set(sortedQuestions.map((q) => q.id));
+    return itemQualityResults.filter(
+      (q) =>
+        gecerliIdler.has(q.question_id) &&
+        (q.quality_status === 'DEFECTIVE' ||
           q.quality_status === 'WEAK' ||
-          q.quality_status === 'NEEDS_REVISION'
-      ).length,
-    [itemQualityResults]
-  );
+          q.quality_status === 'NEEDS_REVISION')
+    ).length;
+  }, [itemQualityResults, sortedQuestions]);
+
+  const iptalSayisi = dataset.questions.length - sortedQuestions.length;
+  const sinavBitti = sinavBittiMi(dataset.exam);
+  const onaydakiSoru = onaydakiSoruId ? questionMap.get(onaydakiSoruId) : null;
 
   const getHeatmapCellStyle = (phi: number): string => {
     if (phi >= 0.5) return 'bg-emerald-600 text-white font-semibold shadow-xs';
@@ -268,6 +285,8 @@ export const ExamAnalyticsDashboard: React.FC<ExamAnalyticsDashboardProps> = ({
         </div>
       </header>
 
+      <IptalBilgisi sorular={dataset.questions} kime="OGRETMEN" />
+
       {/* HIZLI ÖZET METRİK KARTLARI */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs hover:shadow-md transition-shadow">
@@ -283,11 +302,16 @@ export const ExamAnalyticsDashboard: React.FC<ExamAnalyticsDashboardProps> = ({
             Soru / Kazanım
           </p>
           <p className="text-3xl font-black text-slate-900 mt-2">
-            {scopedDataset.questions.length}{' '}
+            {sortedQuestions.length}{' '}
             <span className="text-lg text-slate-400 font-normal">
               / {outcomeResults.length}
             </span>
           </p>
+          {iptalSayisi > 0 && (
+            <p className="text-xs font-semibold text-amber-800 mt-1">
+              {iptalSayisi} soru iptal edildi
+            </p>
+          )}
         </div>
         <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs hover:shadow-md transition-shadow">
           <p className="text-xs text-slate-500 font-semibold uppercase tracking-wider">
@@ -607,11 +631,24 @@ export const ExamAnalyticsDashboard: React.FC<ExamAnalyticsDashboardProps> = ({
               Üst %27 ve Alt %27 öğrenci gruplarına göre ayırt edicilik, güçlük
               ve yanlış şık analizleri.
             </p>
+            {onSoruIptali && (
+              <p className="text-sm text-slate-500 mt-1">
+                {sinavBitti
+                  ? 'Hatalı çıkan bir soruyu, kendi kartının altındaki düğmeyle iptal edebilirsiniz.'
+                  : 'Hatalı çıkan bir soru, sınav bittikten sonra buradan iptal edilebilir.'}
+              </p>
+            )}
           </div>
 
           {itemQualityResults.map((item) => {
-            const badge = getQualityBadge(item.quality_status);
             const questionObj = questionMap.get(item.question_id);
+            const iptal = questionObj ? iptalEdildi(questionObj) : false;
+            const badge = iptal
+              ? {
+                  label: 'İptal Edildi',
+                  style: 'bg-amber-100 text-amber-900 border-amber-300 font-bold',
+                }
+              : getQualityBadge(item.quality_status);
 
             return (
               <div
@@ -636,6 +673,12 @@ export const ExamAnalyticsDashboard: React.FC<ExamAnalyticsDashboardProps> = ({
                     <p className="text-sm font-bold text-slate-800 mt-3">
                       <KokluMetin text={item.outcome_title} />
                     </p>
+                    {iptal && (
+                      <p className="text-sm text-amber-900 mt-2 leading-relaxed">
+                        <strong>İptal nedeni:</strong>{' '}
+                        {questionObj?.iptal_nedeni}
+                      </p>
+                    )}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-3 text-xs shrink-0">
@@ -791,6 +834,22 @@ export const ExamAnalyticsDashboard: React.FC<ExamAnalyticsDashboardProps> = ({
                     </div>
                   </details>
                 )}
+
+                {onSoruIptali && sinavBitti && (
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => setOnaydakiSoruId(item.question_id)}
+                      className={`px-4 py-2.5 rounded-xl border bg-white text-xs font-bold cursor-pointer transition-colors ${
+                        iptal
+                          ? 'border-slate-300 text-slate-700 hover:bg-slate-50'
+                          : 'border-rose-300 text-rose-700 hover:bg-rose-50'
+                      }`}
+                    >
+                      {iptal ? 'İptali geri al' : 'Soruyu iptal et'}
+                    </button>
+                  </div>
+                )}
               </div>
             );
           })}
@@ -811,6 +870,22 @@ export const ExamAnalyticsDashboard: React.FC<ExamAnalyticsDashboardProps> = ({
       {/* SEKME 5: SÜRE VE DAVRANIŞ TELEMETRİSİ                               */}
       {/* =================================================================== */}
       {activeTab === 'TELEMETRY' && <TelemetryPanel report={telemetryReport} />}
+
+      {onSoruIptali && onaydakiSoru && (
+        <SoruIptalPenceresi
+          soruNo={onaydakiSoru.question_number}
+          mevcutNeden={onaydakiSoru.iptal_nedeni || null}
+          kalanSoru={
+            sortedQuestions.length + (iptalEdildi(onaydakiSoru) ? 1 : -1)
+          }
+          onOnayla={async (neden) => {
+            await onSoruIptali(onaydakiSoru.id, neden);
+            // Seçili hücre iptal edilen soruya ait olabilir
+            setActiveCorrelation(null);
+          }}
+          onKapat={() => setOnaydakiSoruId(null)}
+        />
+      )}
     </div>
   );
 };

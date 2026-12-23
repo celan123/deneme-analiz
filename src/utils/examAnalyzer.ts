@@ -12,6 +12,7 @@ import type {
   TelemetryReport,
   ValidOption,
 } from '../types/exam';
+import { gecerliSorular } from './iptalSoru';
 
 /**
  * YARDIMCI 1: Öğrenci cevaplarını O(1) hızında erişilebilir belleğe (Map) alır.
@@ -47,7 +48,7 @@ function roundTo(value: number, decimals: number = 1): number {
  * MODÜL 1: KAZANIM HAKİMİYET VE TELAFİ ÖNCELİĞİ ANALİZİ
  * ============================================================================
  * Soruları kazanım koduna göre gruplar; doğru, yanlış ve boş oranlarını hesaplar.
- * Çıktıyı en düşük başarıdan en yükseğe sıralar.
+ * Çıktıyı en düşük başarıdan en yükseğe sıralar. İptal edilen soru girmez.
  */
 export function analyzeOutcomes(
   dataset: ExamDataset,
@@ -56,8 +57,9 @@ export function analyzeOutcomes(
   const targetStudents = classroomFilter
     ? dataset.students.filter((s) => s.classroom === classroomFilter)
     : dataset.students;
+  const sorular = gecerliSorular(dataset.questions);
 
-  if (targetStudents.length === 0 || dataset.questions.length === 0) {
+  if (targetStudents.length === 0 || sorular.length === 0) {
     return [];
   }
 
@@ -72,7 +74,7 @@ export function analyzeOutcomes(
     }
   >();
 
-  for (const question of dataset.questions) {
+  for (const question of sorular) {
     const existing = outcomeGroups.get(question.outcome_code);
     if (existing) {
       existing.questions.push(question);
@@ -134,6 +136,7 @@ export function analyzeOutcomes(
  * MODÜL 2: SORULAR ARASI KORELASYON VE ÖN KOŞUL MATRİSİ
  * ============================================================================
  * Her soru çifti için Koşullu Olasılık P(Hedef|Kaynak) ve Phi Katsayısını hesaplar.
+ * İptal edilen soru girmez.
  */
 export function calculateQuestionCorrelations(
   dataset: ExamDataset,
@@ -142,13 +145,14 @@ export function calculateQuestionCorrelations(
   const targetStudents = classroomFilter
     ? dataset.students.filter((s) => s.classroom === classroomFilter)
     : dataset.students;
+  const sorular = gecerliSorular(dataset.questions);
 
-  if (targetStudents.length === 0 || dataset.questions.length < 2) {
+  if (targetStudents.length === 0 || sorular.length < 2) {
     return [];
   }
 
   const answerLookup = buildAnswerLookup(dataset);
-  const sortedQuestions = [...dataset.questions].sort(
+  const sortedQuestions = [...sorular].sort(
     (a, b) => a.question_number - b.question_number
   );
 
@@ -216,7 +220,8 @@ export function calculateQuestionCorrelations(
  * MODÜL 3: MADDE (SORU) KALİTESİ VE ÇELDİRİCİ ANALİZİ
  * ============================================================================
  * %27 Alt-Üst Grup yöntemiyle Madde Güçlük (p), Ayırt Edicilik (r_jx) ve
- * şık bazlı çeldirici istatistiklerini hesaplar.
+ * şık bazlı çeldirici istatistiklerini hesaplar. İptal edilen soru netlere
+ * (alt-üst gruplara) girmez, ama şık dağılımı görülebilsin diye listede kalır.
  */
 export function analyzeItemQuality(
   dataset: ExamDataset,
@@ -242,12 +247,13 @@ export function analyzeItemQuality(
   const answerLookup = buildAnswerLookup(dataset);
 
   // 1. Öğrencileri genel sınav netlerine göre sırala (%27 Üst ve Alt grup için)
+  const netSorulari = gecerliSorular(dataset.questions);
   const studentScores = targetStudents.map((student) => {
     let correct = 0;
     let wrong = 0;
     const sAnswers = answerLookup.get(student.id);
 
-    for (const question of dataset.questions) {
+    for (const question of netSorulari) {
       const selected = sAnswers?.get(question.id) ?? null;
       if (selected === null) continue;
       if (selected === question.correct_option) correct++;
@@ -391,6 +397,7 @@ function buildFullAnswerLookup(
  * ============================================================================
  * Öğrencilerin soruda harcadığı süre ve şık değiştirme davranışlarından
  * zaman tuzağı, hızlı sallama ve kararsızlık sinyallerini çıkarır.
+ * İptal edilen soru girmez.
  */
 export function analyzeBehaviorTelemetry(
   dataset: ExamDataset,
@@ -400,6 +407,7 @@ export function analyzeBehaviorTelemetry(
   const targetStudents = classroomFilter
     ? dataset.students.filter((s) => s.classroom === classroomFilter)
     : dataset.students;
+  const sorular = gecerliSorular(dataset.questions);
 
   const fullLookup = buildFullAnswerLookup(dataset);
 
@@ -413,7 +421,7 @@ export function analyzeBehaviorTelemetry(
     return false;
   });
 
-  if (trackedStudents.length === 0 || dataset.questions.length === 0) {
+  if (trackedStudents.length === 0 || sorular.length === 0) {
     return {
       tracked_student_count: 0,
       overall_avg_question_time: 0,
@@ -423,7 +431,7 @@ export function analyzeBehaviorTelemetry(
     };
   }
 
-  const sortedQuestions = [...dataset.questions].sort(
+  const sortedQuestions = [...sorular].sort(
     (a, b) => a.question_number - b.question_number
   );
 
