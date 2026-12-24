@@ -731,6 +731,7 @@ function App() {
           teacherName={profile?.full_name ?? 'Öğretmen'}
           isAdmin={isAdmin}
           exams={exams}
+          examsLoaded={isLiveDb}
           onExamsChanged={(focusId) =>
             loadExamsAndDataset(focusId ?? activeExamId, true)
           }

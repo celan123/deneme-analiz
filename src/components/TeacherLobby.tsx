@@ -1,4 +1,11 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { flushSync } from 'react-dom';
 import { supabase } from '../lib/supabase';
 import { updateExamSettings } from '../services/adminService';
 import {
@@ -41,6 +48,15 @@ import type {
 import type { Exam, ExamStatus } from '../types/exam';
 import { serverNow } from '../lib/serverClock';
 import {
+  ilkAdimKaydiniOku,
+  ilkAdimKaydiniYaz,
+  ilkAdimlar,
+  sonucuHazir,
+  type IlkAdim,
+  type IlkAdimKaydi,
+} from '../utils/ilkAdimlar';
+import { ogretmenDavetMesaji } from '../utils/ogretmenDaveti';
+import {
   formatScheduleWindow,
   fromDatetimeLocalValue,
   getExamScheduleState,
@@ -52,6 +68,7 @@ import { sinifDavetMesaji } from '../utils/sinifDaveti';
 import { AnketEkrani } from './AnketEkrani';
 import { ExamAttendanceDrawer } from './ExamAttendanceDrawer';
 import { ExamWizard } from './ExamWizard';
+import { IlkAdimlar } from './IlkAdimlar';
 import { MesajPenceresi } from './MesajPenceresi';
 import { SinavMesajiPenceresi } from './SinavMesajiPenceresi';
 import { SinavOnerisiEkrani } from './SinavOnerisi';
@@ -71,6 +88,8 @@ interface TeacherLobbyProps {
   teacherName: string;
   isAdmin: boolean;
   exams: Exam[];
+  /** false: sınav listesi okunamadı, boş görünmesi sınav yok demek değildir */
+  examsLoaded: boolean;
   onExamsChanged: (focusExamId?: string) => Promise<void>;
   onOpenAnalytics: (examId: string) => void;
   onPreviewExam: (examId: string) => void;
@@ -130,6 +149,7 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
   teacherName,
   isAdmin,
   exams,
+  examsLoaded,
   onExamsChanged,
   onOpenAnalytics,
   onPreviewExam,
@@ -147,13 +167,17 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
 
   // Öğretmen Davet Kodu Modalı (Tek Kullanımlık + Süreli)
   const [showInviteModal, setShowInviteModal] = useState<boolean>(false);
-  const [inviteHours, setInviteHours] = useState<number>(24);
+  const [inviteHours, setInviteHours] = useState<number>(72);
   const [invites, setInvites] = useState<TeacherInviteRow[]>([]);
   const [loadingInvites, setLoadingInvites] = useState<boolean>(false);
   const [creatingInvite, setCreatingInvite] = useState<boolean>(false);
   // Her kod için sorulur: kendi kurumundaki öğretmene mi? (kurum koda bağlanır)
   const [davetHedefi, setDavetHedefi] = useState<'KENDI' | 'BASKA' | null>(null);
   const [davetKurumId, setDavetKurumId] = useState<string>('');
+  // Kod üretilince ya da listeden açılan WhatsApp mesajı
+  const [ogretmenDaveti, setOgretmenDaveti] = useState<
+    Parameters<typeof ogretmenDavetMesaji>[0] | null
+  >(null);
 
   // Sınav Ayarları Modalı (Durum, Misafir, Çoklu Sınıf Atama, Zamanlı Pencere)
   const [settingsExam, setSettingsExam] = useState<Exam | null>(null);
@@ -280,11 +304,23 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
 
   // "+ Yeni Sınav Hazırla" çekmecesi
   const [showCreator, setShowCreator] = useState<boolean>(false);
+
+  // "İlk adımlar" kartı: sınıf, öğrenci ve sınav adımları veriden, yoklama ve
+  // sonuç adımları bu cihazda açılan ekranlardan işaretlenir
+  const [siniflarOkundu, setSiniflarOkundu] = useState<boolean>(false);
+  const [adimKaydi, setAdimKaydi] = useState<IlkAdimKaydi>(() =>
+    ilkAdimKaydiniOku(teacherId)
+  );
+  const sinifAdiRef = useRef<HTMLInputElement>(null);
+  const digerSiniflarRef = useRef<HTMLDetailsElement>(null);
+  const sinifListesiRef = useRef<HTMLDivElement>(null);
+
   const loadClassrooms = useCallback(async () => {
     setLoadingRooms(true);
     try {
       const data = await fetchTeacherClassrooms();
       setClassrooms(data);
+      setSiniflarOkundu(true);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Sınıflar yüklenemedi.';
       setFeedback({ type: 'err', text: msg });
@@ -521,6 +557,13 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
           davetKurumu ? ` (${davetKurumu.ad})` : ''
         }`,
       });
+      if (res.expires_at) {
+        setOgretmenDaveti({
+          kod: res.code,
+          sonZaman: res.expires_at,
+          kurum: davetKurumu?.ad ?? null,
+        });
+      }
       setDavetHedefi(null);
       await loadTeacherInvites();
     } catch (err) {
@@ -756,6 +799,68 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
 
   const mesajSinavi = visibleExams.find((ex) => ex.id === mesajSinavId) ?? null;
 
+  // =========================================================================
+  // İLK ADIMLAR
+  // =========================================================================
+
+  const adimlar =
+    isAdmin || !examsLoaded || !siniflarOkundu
+      ? null
+      : ilkAdimlar({
+          teacherId,
+          siniflar: classrooms,
+          kurumdakiSiniflar: schoolRooms,
+          sinavlar: exams,
+          kayit: adimKaydi,
+          simdiMs: serverNow(),
+        });
+
+  const adimKaydet = (degisen: IlkAdimKaydi) => {
+    const yeni = { ...adimKaydi, ...degisen };
+    setAdimKaydi(yeni);
+    ilkAdimKaydiniYaz(teacherId, yeni);
+  };
+
+  // Kapatırken de bakılır: bekleme odası açıkken sınavın saati gelmiş olabilir
+  const yoklamayiIsaretle = (ex: Exam) => {
+    if (getExamScheduleState(ex).phase !== 'UPCOMING') {
+      adimKaydet({ yoklama: true });
+    }
+  };
+  const yoklamayiAc = (ex: Exam) => {
+    setAttendanceExam(ex);
+    yoklamayiIsaretle(ex);
+  };
+  const yoklamayiKapat = () => {
+    if (attendanceExam) yoklamayiIsaretle(attendanceExam);
+    setAttendanceExam(null);
+  };
+
+  const analiziAc = (ex: Exam) => {
+    if (sonucuHazir(ex)) adimKaydet({ sonuc: true });
+    onOpenAnalytics(ex.id);
+  };
+
+  const adimiAc = (adim: IlkAdim) => {
+    if (adim.id === 'SINAV') setShowCreator(true);
+    else if (adim.id === 'YOKLAMA' && adim.sinav) yoklamayiAc(adim.sinav);
+    else if (adim.id === 'SONUC' && adim.sinav) analiziAc(adim.sinav);
+    else if (adim.sinif) setDavetSinifi(adim.sinif);
+    else {
+      // Sekme hemen çizilir ki aşağıdaki hedef bulunabilsin
+      flushSync(() => setActiveTab('CLASSROOMS'));
+      const digerSiniflar = digerSiniflarRef.current;
+      if (adim.id === 'OGRENCI') {
+        sinifListesiRef.current?.scrollIntoView({ behavior: 'smooth' });
+      } else if (digerSiniflar) {
+        digerSiniflar.open = true;
+        digerSiniflar.scrollIntoView({ behavior: 'smooth' });
+      } else {
+        sinifAdiRef.current?.focus();
+      }
+    }
+  };
+
   return (
     <div className="max-w-7xl mx-auto p-5 sm:p-6 space-y-5">
       {/* KOMPAKT ÜST KARŞILAMA ŞERİDİ */}
@@ -883,6 +988,17 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
             if (acikAnket.onizleme) return;
             setAnketler((onceki) => onceki.filter((a) => a.id !== acikAnket.id));
           }}
+        />
+      )}
+
+      {/* İLK ADIMLAR: sınav hazırlanırken yer kaplamaz */}
+      {adimlar && !showCreator && (
+        <IlkAdimlar
+          adimlar={adimlar}
+          kucuk={Boolean(adimKaydi.kucuk)}
+          onKucult={(kucuk) => adimKaydet({ kucuk })}
+          onAc={adimiAc}
+          onKapat={() => adimKaydet({ kapandi: true })}
         />
       )}
 
@@ -1177,7 +1293,7 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
                     {assignedIds.length > 0 && (
                       <button
                         type="button"
-                        onClick={() => setAttendanceExam(ex)}
+                        onClick={() => yoklamayiAc(ex)}
                         className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-bold cursor-pointer transition-colors ${
                           scheduleState.phase === 'UPCOMING' && !odev
                             ? 'bg-emerald-50 hover:bg-emerald-100 border-emerald-300 text-emerald-900'
@@ -1194,7 +1310,7 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
 
                     <button
                       type="button"
-                      onClick={() => onOpenAnalytics(ex.id)}
+                      onClick={() => analiziAc(ex)}
                       className="flex-1 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold shadow-xs cursor-pointer transition-colors text-center"
                     >
                       Analizi Aç{totalCount > 0 ? ` (${totalCount})` : ''}
@@ -1225,6 +1341,7 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
             className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex flex-col sm:flex-row sm:items-center gap-3"
           >
             <input
+              ref={sinifAdiRef}
               type="text"
               required
               placeholder="Yeni sınıf adı (Örn: 5-D Matematik veya 8-A LGS)"
@@ -1307,7 +1424,10 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
           />
 
           {schoolRooms.length > 0 && (
-            <details className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
+            <details
+              ref={digerSiniflarRef}
+              className="scroll-mt-24 bg-white p-4 rounded-2xl border border-slate-200 shadow-xs"
+            >
               <summary className="text-sm font-extrabold text-slate-900 cursor-pointer select-none">
                 Kurumumdaki diğer sınıflar ({schoolRooms.length})
               </summary>
@@ -1368,6 +1488,8 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
             </details>
           )}
 
+          {/* "Sınıflarıma git" buraya kaydırır; mb-0: listenin üstüne ikinci boşluk girmesin */}
+          <div ref={sinifListesiRef} className="mb-0 scroll-mt-24" />
           {/* Yenilenirken liste yerinde kalır: açık bölümler kapanmasın */}
           {loadingRooms && classrooms.length === 0 ? (
             <div className="bg-white p-6 rounded-2xl border border-slate-200 text-center text-xs font-bold text-slate-500">
@@ -1606,7 +1728,7 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
       {/* ÖĞRETMEN DAVET KODU MODALI (TEK KULLANIMLIK + SÜRELİ)               */}
       {/* =================================================================== */}
       {showInviteModal && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 m-0! bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white w-full max-w-md rounded-2xl shadow-2xl border border-slate-200 overflow-hidden">
             <div className="bg-slate-900 text-white px-5 py-4 flex items-center justify-between gap-3">
               <div>
@@ -1789,19 +1911,36 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
                           </div>
 
                           {isActive && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                handleCopy(`invite-${inv.id}`, inv.code)
-                              }
-                              className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer shrink-0 transition-colors ${
-                                isCopied
-                                  ? 'bg-emerald-600 text-white'
-                                  : 'bg-slate-900 hover:bg-slate-800 text-white'
-                              }`}
-                            >
-                              {isCopied ? '✓ Kopyalandı' : 'Kopyala'}
-                            </button>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setOgretmenDaveti({
+                                    kod: inv.code,
+                                    sonZaman: inv.expires_at,
+                                    kurum: inv.kurum,
+                                  })
+                                }
+                                title="WhatsApp davet mesajı"
+                                aria-label={`${inv.code} için WhatsApp davet mesajı`}
+                                className="w-8 h-8 shrink-0 rounded-lg bg-[#25D366] hover:bg-[#1ebe5a] text-white flex items-center justify-center cursor-pointer transition-colors"
+                              >
+                                <WhatsappSimgesi className="w-5 h-5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleCopy(`invite-${inv.id}`, inv.code)
+                                }
+                                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer shrink-0 transition-colors ${
+                                  isCopied
+                                    ? 'bg-emerald-600 text-white'
+                                    : 'bg-slate-900 hover:bg-slate-800 text-white'
+                                }`}
+                              >
+                                {isCopied ? '✓ Kopyalandı' : 'Kopyala'}
+                              </button>
+                            </div>
                           )}
                         </div>
                       );
@@ -2082,8 +2221,21 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
             getAssignedClassIds(attendanceExam).includes(c.id)
           )}
           canStart={canManageExam(attendanceExam)}
-          onClose={() => setAttendanceExam(null)}
-          onExamStartedEarly={() => onExamsChanged()}
+          onClose={yoklamayiKapat}
+          onExamStartedEarly={() => {
+            adimKaydet({ yoklama: true });
+            return onExamsChanged();
+          }}
+        />
+      )}
+
+      {/* ÖĞRETMEN DAVET MESAJI: davet kodu penceresinin üstünde açılır */}
+      {ogretmenDaveti && (
+        <MesajPenceresi
+          baslik="Öğretmen davet mesajı"
+          aciklama="Davet ettiğiniz öğretmene özelden gönderin. Kod bir kez kullanılır; her öğretmen için ayrı kod üretin."
+          metin={ogretmenDavetMesaji(ogretmenDaveti)}
+          onKapat={() => setOgretmenDaveti(null)}
         />
       )}
 
