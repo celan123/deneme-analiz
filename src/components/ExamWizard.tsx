@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { serverNow } from '../lib/serverClock';
 import {
   createExamFromPoolSelection,
   deleteExam,
@@ -45,6 +46,15 @@ import {
   type WizardMode,
   type WizardStep,
 } from '../utils/examWizard';
+import {
+  gunVeSaat,
+  ODEV_SURESI_DK,
+  odevZamani,
+  onerilenAcilis,
+  onerilenTeslim,
+  sinavSozleri,
+  teslimSecenekleri,
+} from '../utils/odev';
 import { cokKurumlu, sinifAdlari } from '../utils/sinifBolumleri';
 import { CurriculumTimelineSelector } from './CurriculumTimelineSelector';
 import { ExamWizardReview, type RejectionReport } from './ExamWizardReview';
@@ -55,7 +65,11 @@ interface ExamWizardProps {
   classrooms: ClassroomWithDetails[];
   isAdmin: boolean;
   onClose: () => void;
-  onCreated: (examId: string, questionCount: number) => Promise<void>;
+  onCreated: (
+    examId: string,
+    questionCount: number,
+    odev: boolean
+  ) => Promise<void>;
   /** Yalnızca admin: JSON dosyasından sınav yükleme ekranı */
   onOpenJsonImport?: () => void;
 }
@@ -215,6 +229,7 @@ export const ExamWizard: React.FC<ExamWizardProps> = ({
   );
   const [busy, setBusy] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+  const errorRef = useRef<HTMLDivElement>(null);
   // Yükleme hatası adım değişince silinmez; "Tekrar dene" ile giderilir
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reloadNonce, setReloadNonce] = useState<number>(0);
@@ -388,7 +403,12 @@ export const ExamWizard: React.FC<ExamWizardProps> = ({
 
   const stepIndex = WIZARD_STEPS.findIndex((s) => s.id === draft.step);
 
+  const soz = sinavSozleri(draft.odev);
+  // Ödev yalnızca sınıfa verilir; öğretmenin sınav için seçtiği katılım silinmez
+  const access: WizardAccess = draft.odev ? 'CLASSES' : draft.access;
+
   const scheduleProblem = (): string | null => {
+    if (draft.odev) return odevZamani(draft, serverNow()).sorun;
     if (!draft.scheduled) return null;
     const start = fromDatetimeLocalValue(draft.startsAt);
     const end = fromDatetimeLocalValue(draft.endsAt);
@@ -416,17 +436,23 @@ export const ExamWizard: React.FC<ExamWizardProps> = ({
       case 'COUNTS':
         return totalQuestions === 0 ? 'En az bir dersten soru ekle.' : null;
       case 'ACCESS':
-        if (!(draft.durationMinutes >= 5 && draft.durationMinutes <= 240)) {
+        // Ödevde süre yoktur; öğretmenin sınav için yazdığı süreye bakılmaz
+        if (
+          !draft.odev &&
+          !(draft.durationMinutes >= 5 && draft.durationMinutes <= 240)
+        ) {
           return 'Süre 5 ile 240 dakika arasında olmalı.';
         }
         return (
           scheduleProblem() ??
-          (draft.access !== 'PUBLIC' && selectedClassrooms.length === 0
-            ? 'En az bir sınıf seç ya da sınavı herkese aç.'
+          (access !== 'PUBLIC' && selectedClassrooms.length === 0
+            ? draft.odev
+              ? 'Ödevi vereceğin en az bir sınıf seç.'
+              : 'En az bir sınıf seç ya da sınavı herkese aç.'
             : null)
         );
       case 'NAME':
-        return draft.title.trim() ? null : 'Sınava bir ad ver.';
+        return draft.title.trim() ? null : `${soz.Ada} bir ad ver.`;
       case 'REVIEW':
         return allApproved ? null : 'Yayınlamak için bütün soruları onayla.';
     }
@@ -471,6 +497,19 @@ export const ExamWizard: React.FC<ExamWizardProps> = ({
       counts: mode === 'LGS' ? lgsQuotas(draft.grade) : {},
       durationMinutes,
       endsAt: draft.startsAt ? addMinutes(draft.startsAt, durationMinutes) : '',
+    });
+  };
+
+  const selectOdev = () => {
+    const simdi = serverNow();
+    const teslim = fromDatetimeLocalValue(draft.odevTeslim);
+    patch({
+      odev: true,
+      // Eski taslaktan kalan, geçmişteki son teslim yerine yenisi önerilir
+      odevTeslim:
+        teslim && new Date(teslim).getTime() > simdi
+          ? draft.odevTeslim
+          : onerilenTeslim(simdi),
     });
   };
 
@@ -616,33 +655,50 @@ export const ExamWizard: React.FC<ExamWizardProps> = ({
   };
 
   // ---- Yayın ------------------------------------------------------------------
+  /** Uzun sorunun altında, ekranın dışında kalan uyarıyı görünür yere getirir */
+  const showError = (message: string) => {
+    setError(message);
+    requestAnimationFrame(() =>
+      errorRef.current?.scrollIntoView({ block: 'center' })
+    );
+  };
+
   const handlePublish = async () => {
     const blocked = WIZARD_STEPS.map((s) => problemOf(s.id)).find(Boolean);
     if (blocked) {
-      setError(blocked);
+      showError(blocked);
       return;
     }
     setBusy(true);
     setError(null);
     try {
       const classIds =
-        draft.access === 'PUBLIC' ? [] : selectedClassrooms.map((c) => c.id);
+        access === 'PUBLIC' ? [] : selectedClassrooms.map((c) => c.id);
+      const saatler = draft.odev
+        ? odevZamani(draft, serverNow())
+        : draft.scheduled
+          ? {
+              startsAt: fromDatetimeLocalValue(draft.startsAt),
+              endsAt: fromDatetimeLocalValue(draft.endsAt),
+            }
+          : { startsAt: null, endsAt: null };
+      // Ödevin günü son teslim günüdür
+      const gun = draft.odev
+        ? draft.odevTeslim
+        : draft.scheduled
+          ? draft.startsAt
+          : '';
       const examId = await createExamFromPoolSelection({
         title: draft.title.trim(),
-        examDate:
-          draft.scheduled && draft.startsAt
-            ? draft.startsAt.slice(0, 10)
-            : localToday(),
+        examDate: gun ? gun.slice(0, 10) : localToday(),
         wrongPenaltyRatio: draft.penalty,
         examScope: classIds.length > 0 ? 'CLASSROOM' : 'NATIONAL',
-        allowGuests: draft.access !== 'CLASSES',
+        allowGuests: access !== 'CLASSES',
         status: 'PUBLISHED',
         showSolutionsAfterFinish: true,
-        durationMinutes: draft.durationMinutes,
-        startsAt: draft.scheduled
-          ? fromDatetimeLocalValue(draft.startsAt)
-          : null,
-        endsAt: draft.scheduled ? fromDatetimeLocalValue(draft.endsAt) : null,
+        durationMinutes: draft.odev ? ODEV_SURESI_DK : draft.durationMinutes,
+        startsAt: saatler.startsAt,
+        endsAt: saatler.endsAt,
         questionIds: draft.items.map((it) => it.questionId),
         ownerId: teacherId,
       });
@@ -662,9 +718,9 @@ export const ExamWizard: React.FC<ExamWizardProps> = ({
       );
       finishedRef.current = true;
       clearWizardDraft(teacherId);
-      await onCreated(examId, draft.items.length);
+      await onCreated(examId, draft.items.length, draft.odev);
     } catch (err) {
-      setError(errorText(err, 'Sınav oluşturulamadı.'));
+      showError(errorText(err, `${soz.Ad} oluşturulamadı.`));
     } finally {
       setBusy(false);
     }
@@ -686,11 +742,15 @@ export const ExamWizard: React.FC<ExamWizardProps> = ({
   ];
 
   const accessLabel =
-    draft.access === 'PUBLIC'
+    access === 'PUBLIC'
       ? 'Herkese açık'
       : `${sinifAdlari(selectedClassrooms, cokKurum) || 'Sınıf seçilmedi'}${
-          draft.access === 'CLASSES_AND_GUESTS' ? ' ve misafirler' : ''
+          access === 'CLASSES_AND_GUESTS' ? ' ve misafirler' : ''
         }`;
+  const gunSaat = (yerel: string) => {
+    const iso = fromDatetimeLocalValue(yerel);
+    return iso ? gunVeSaat(iso) : '—';
+  };
   const modeLabel =
     draft.mode === 'LGS'
       ? 'LGS düzeni'
@@ -713,16 +773,34 @@ export const ExamWizard: React.FC<ExamWizardProps> = ({
         .map((s) => `${s} ${draft.counts[s]}`)
         .join(', ')}`,
     },
+    ...(draft.odev
+      ? [
+          {
+            step: 'ACCESS' as const,
+            label: 'Teslim',
+            value: `${gunSaat(draft.odevTeslim)}${
+              draft.odevHemen
+                ? ', yayınlanınca açılır'
+                : ` (açılış: ${gunSaat(draft.odevAcilis)})`
+            }`,
+          },
+        ]
+      : [
+          {
+            step: 'ACCESS' as const,
+            label: 'Süre',
+            value: `${draft.durationMinutes} dakika, ${
+              draft.scheduled
+                ? `${formatLocal(draft.startsAt)} – ${formatLocal(draft.endsAt)}`
+                : 'hemen açılır, bitiş saati yok'
+            }`,
+          },
+        ]),
     {
       step: 'ACCESS',
-      label: 'Süre',
-      value: `${draft.durationMinutes} dakika, ${
-        draft.scheduled
-          ? `${formatLocal(draft.startsAt)} – ${formatLocal(draft.endsAt)}`
-          : 'hemen açılır, bitiş saati yok'
-      }`,
+      label: draft.odev ? 'Sınıflar' : 'Katılım',
+      value: accessLabel,
     },
-    { step: 'ACCESS', label: 'Katılım', value: accessLabel },
   ];
 
   const labelClass = 'block text-xs font-bold text-slate-700 mb-1.5';
@@ -753,10 +831,10 @@ export const ExamWizard: React.FC<ExamWizardProps> = ({
     },
     ACCESS: {
       title: 'Ne zaman yapılsın, kimler girsin?',
-      hint: 'Süreyi, saati ve sınava girecek sınıfları belirle.',
+      hint: 'Belirli bir saatte sınav yap ya da ödev olarak ver.',
     },
     NAME: {
-      title: 'Sınavın adı ne olsun?',
+      title: `${soz.Adin} adı ne olsun?`,
       hint: 'Son kontrol: bir şeyi değiştirmek için üstüne dokun.',
     },
     REVIEW: {
@@ -965,30 +1043,40 @@ export const ExamWizard: React.FC<ExamWizardProps> = ({
         return (
           <div className="space-y-6">
             <div className="grid sm:grid-cols-2 gap-3">
-              <div>
-                <label htmlFor="wiz-sure" className={labelClass}>
-                  Süre (dakika)
-                </label>
-                <input
-                  id="wiz-sure"
-                  type="number"
-                  inputMode="numeric"
-                  min={5}
-                  max={240}
-                  value={draft.durationMinutes || ''}
-                  onChange={(e) => {
-                    const durationMinutes = Number(e.target.value) || 0;
-                    patch({
-                      durationMinutes,
-                      endsAt:
-                        draft.startsAt && durationMinutes >= 5
-                          ? addMinutes(draft.startsAt, durationMinutes)
-                          : draft.endsAt,
-                    });
-                  }}
-                  className={inputClass}
-                />
-              </div>
+              {draft.odev ? (
+                // Alan kalkınca sayfa kaymasın diye yeri korunur
+                <div>
+                  <p className={labelClass}>Süre</p>
+                  <p className="w-full rounded-xl border border-dashed border-slate-300 bg-slate-50 px-3.5 py-2.5 text-sm font-semibold text-slate-600">
+                    Ödevde süre yok, son teslim var
+                  </p>
+                </div>
+              ) : (
+                <div>
+                  <label htmlFor="wiz-sure" className={labelClass}>
+                    Süre (dakika)
+                  </label>
+                  <input
+                    id="wiz-sure"
+                    type="number"
+                    inputMode="numeric"
+                    min={5}
+                    max={240}
+                    value={draft.durationMinutes || ''}
+                    onChange={(e) => {
+                      const durationMinutes = Number(e.target.value) || 0;
+                      patch({
+                        durationMinutes,
+                        endsAt:
+                          draft.startsAt && durationMinutes >= 5
+                            ? addMinutes(draft.startsAt, durationMinutes)
+                            : draft.endsAt,
+                      });
+                    }}
+                    className={inputClass}
+                  />
+                </div>
+              )}
               <div>
                 <label htmlFor="wiz-goturme" className={labelClass}>
                   Yanlış cevap
@@ -1011,22 +1099,97 @@ export const ExamWizard: React.FC<ExamWizardProps> = ({
               <div
                 role="radiogroup"
                 aria-label="Sınav zamanı"
-                className="grid sm:grid-cols-2 gap-2.5"
+                className="grid sm:grid-cols-3 gap-2.5"
               >
                 <ChoiceCard
-                  selected={draft.scheduled}
+                  selected={!draft.odev && draft.scheduled}
                   title="Belirli bir saatte"
                   detail="Öğrenciler bekleme odasında toplanır, birlikte başlar."
-                  onSelect={() => patch({ scheduled: true })}
+                  onSelect={() => patch({ odev: false, scheduled: true })}
                 />
                 <ChoiceCard
-                  selected={!draft.scheduled}
-                  title="Hemen, süresiz"
-                  detail="Yayınlanınca açılır, isteyen istediği zaman girer."
-                  onSelect={() => patch({ scheduled: false })}
+                  selected={draft.odev}
+                  title="Ödev"
+                  detail="Son teslime kadar açık kalır. Öğrenci istediği saatte yapar, ara verebilir."
+                  onSelect={selectOdev}
+                />
+                <ChoiceCard
+                  selected={!draft.odev && !draft.scheduled}
+                  title="Hemen açılsın"
+                  detail="Bitiş saati yok. Bitiren öğrenci cevapları hemen görür."
+                  onSelect={() => patch({ odev: false, scheduled: false })}
                 />
               </div>
-              {draft.scheduled && (
+              {draft.odev && (
+                <div className="space-y-4 pt-1">
+                  <div>
+                    <label htmlFor="wiz-teslim" className={labelClass}>
+                      Son teslim
+                    </label>
+                    <div className="flex flex-wrap gap-2 mb-2.5">
+                      {teslimSecenekleri(serverNow()).map((s) => (
+                        <button
+                          key={s.deger}
+                          type="button"
+                          aria-pressed={draft.odevTeslim === s.deger}
+                          onClick={() => patch({ odevTeslim: s.deger })}
+                          className={chipClass(draft.odevTeslim === s.deger)}
+                        >
+                          {s.etiket}
+                        </button>
+                      ))}
+                    </div>
+                    <input
+                      id="wiz-teslim"
+                      type="datetime-local"
+                      value={draft.odevTeslim}
+                      onChange={(e) => patch({ odevTeslim: e.target.value })}
+                      className={inputClass}
+                    />
+                  </div>
+                  <div>
+                    <h4 className={labelClass}>Ne zaman açılsın?</h4>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        aria-pressed={draft.odevHemen}
+                        onClick={() => patch({ odevHemen: true })}
+                        className={chipClass(draft.odevHemen)}
+                      >
+                        Yayınlayınca
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={!draft.odevHemen}
+                        onClick={() =>
+                          patch({
+                            odevHemen: false,
+                            odevAcilis:
+                              draft.odevAcilis || onerilenAcilis(serverNow()),
+                          })
+                        }
+                        className={chipClass(!draft.odevHemen)}
+                      >
+                        Başka bir zaman
+                      </button>
+                    </div>
+                    {!draft.odevHemen && (
+                      <input
+                        type="datetime-local"
+                        aria-label="Açılış günü ve saati"
+                        value={draft.odevAcilis}
+                        onChange={(e) => patch({ odevAcilis: e.target.value })}
+                        className={`${inputClass} mt-2.5`}
+                      />
+                    )}
+                  </div>
+                  <p className="px-4 py-3 rounded-xl bg-indigo-50 text-xs text-indigo-950 leading-relaxed">
+                    Ara veren öğrenci, son teslime kadar kaldığı yerden devam
+                    eder. Cevaplar son teslimden sonra herkese birlikte açılır.
+                  </p>
+                </div>
+              )}
+              {!draft.odev && draft.scheduled && (
                 <div className="grid sm:grid-cols-2 gap-3 pt-1">
                   <div>
                     <label htmlFor="wiz-baslangic" className={labelClass}>
@@ -1065,43 +1228,47 @@ export const ExamWizard: React.FC<ExamWizardProps> = ({
             </div>
 
             <div className="space-y-2.5">
-              <h3 className={labelClass}>Kimler girebilir?</h3>
-              <div
-                role="radiogroup"
-                aria-label="Katılım"
-                className="space-y-2.5"
-              >
-                {(
-                  [
-                    {
-                      id: 'CLASSES',
-                      title: 'Yalnızca seçtiğim sınıflar',
-                      detail: 'Başka öğrenci giremez.',
-                    },
-                    {
-                      id: 'CLASSES_AND_GUESTS',
-                      title: 'Seçtiğim sınıflar ve misafirler',
-                      detail:
-                        'Dışarıdan girenler misafir sayılır, resmi sıralamayı etkilemez.',
-                    },
-                    {
-                      id: 'PUBLIC',
-                      title: 'Herkese açık',
-                      detail:
-                        'Türkiye geneli: giren herkes resmi sıralamaya katılır.',
-                    },
-                  ] as { id: WizardAccess; title: string; detail: string }[]
-                ).map((a) => (
-                  <ChoiceCard
-                    key={a.id}
-                    selected={draft.access === a.id}
-                    title={a.title}
-                    detail={a.detail}
-                    onSelect={() => patch({ access: a.id })}
-                  />
-                ))}
-              </div>
-              {draft.access !== 'PUBLIC' &&
+              <h3 className={labelClass}>
+                {draft.odev ? 'Hangi sınıflara?' : 'Kimler girebilir?'}
+              </h3>
+              {!draft.odev && (
+                <div
+                  role="radiogroup"
+                  aria-label="Katılım"
+                  className="space-y-2.5"
+                >
+                  {(
+                    [
+                      {
+                        id: 'CLASSES',
+                        title: 'Yalnızca seçtiğim sınıflar',
+                        detail: 'Başka öğrenci giremez.',
+                      },
+                      {
+                        id: 'CLASSES_AND_GUESTS',
+                        title: 'Seçtiğim sınıflar ve misafirler',
+                        detail:
+                          'Dışarıdan girenler misafir sayılır, resmi sıralamayı etkilemez.',
+                      },
+                      {
+                        id: 'PUBLIC',
+                        title: 'Herkese açık',
+                        detail:
+                          'Türkiye geneli: giren herkes resmi sıralamaya katılır.',
+                      },
+                    ] as { id: WizardAccess; title: string; detail: string }[]
+                  ).map((a) => (
+                    <ChoiceCard
+                      key={a.id}
+                      selected={draft.access === a.id}
+                      title={a.title}
+                      detail={a.detail}
+                      onSelect={() => patch({ access: a.id })}
+                    />
+                  ))}
+                </div>
+              )}
+              {access !== 'PUBLIC' &&
                 (eligibleClassrooms.length > 0 ? (
                   <SinifSecimBolumleri
                     siniflar={eligibleClassrooms}
@@ -1152,7 +1319,7 @@ export const ExamWizard: React.FC<ExamWizardProps> = ({
           <div className="space-y-5">
             <div>
               <label htmlFor="wiz-ad" className={labelClass}>
-                Sınav adı
+                {soz.Ad} adı
               </label>
               <input
                 id="wiz-ad"
@@ -1244,7 +1411,7 @@ export const ExamWizard: React.FC<ExamWizardProps> = ({
     draft.step === 'REVIEW'
       ? busy
         ? 'Yayınlanıyor...'
-        : 'Sınavı yayınla'
+        : `${soz.Adi} yayınla`
       : draft.step === 'NAME'
         ? busy
           ? 'Sorular getiriliyor...'
@@ -1272,7 +1439,11 @@ export const ExamWizard: React.FC<ExamWizardProps> = ({
           <div className="flex items-center justify-between gap-3 text-xs font-bold">
             <span className="text-indigo-700">
               Adım {stepIndex + 1} / {WIZARD_STEPS.length} •{' '}
-              {WIZARD_STEPS[stepIndex].label}
+              {draft.step === 'NAME'
+                ? `${soz.Ad} adı`
+                : draft.odev && draft.step === 'ACCESS'
+                  ? 'Son teslim ve sınıflar'
+                  : WIZARD_STEPS[stepIndex].label}
             </span>
             <button
               type="button"
@@ -1294,7 +1465,8 @@ export const ExamWizard: React.FC<ExamWizardProps> = ({
           </div>
           {showResumeNote && (
             <p className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-indigo-50 text-xs text-indigo-950">
-              Yarım kalan sınavına kaldığın yerden devam ediyorsun.
+              Yarım kalan {draft.odev ? 'ödevine' : 'sınavına'} kaldığın yerden
+              devam ediyorsun.
               <button
                 type="button"
                 onClick={handleRestart}
@@ -1326,6 +1498,7 @@ export const ExamWizard: React.FC<ExamWizardProps> = ({
 
           {shownError && (
             <div
+              ref={errorRef}
               role="alert"
               className="px-4 py-3 rounded-xl bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-800 flex items-center justify-between gap-3"
             >

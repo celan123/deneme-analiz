@@ -34,6 +34,8 @@ import {
   formatScheduleWindow,
   getExamScheduleState,
 } from '../utils/examSchedule';
+import { gunVeSaat, kalanSure, odevMi, sinavSozleri } from '../utils/odev';
+import { buildDraftKey } from '../utils/sinavTaslagi';
 import {
   QuestionDrawingArea,
   type DrawingStroke,
@@ -104,6 +106,8 @@ interface ExamDraftSnapshot {
   changeCounts: Record<string, number>;
   timeSpentMap: Record<string, number>;
   flaggedIds: string[];
+  /** Lobide "9 / 15 soru" yazabilmek için */
+  questionCount?: number;
   deadlineMs: number | null;
   /** Öğrencinin sınava başladığı an (en erken bitirme süresi buna göre) */
   startedAtMs: number | null;
@@ -115,6 +119,9 @@ interface ExamDraftSnapshot {
 }
 
 const DRAFT_MAX_AGE_MS = 24 * 60 * 60 * 1000; // 24 saat
+// Ödev günlerce açık kalır: yarım bırakıp günler sonra dönen öğrencinin
+// cevapları silinmesin. Taslak zaten sunucudaki oturumla eşleştirilir.
+const ODEV_DRAFT_MAX_AGE_MS = 60 * DRAFT_MAX_AGE_MS;
 
 /** Sınav sırasında sunucuya "buradayım" sinyali aralığı (rastgele ±%20). */
 const HEARTBEAT_MS = 30_000;
@@ -127,6 +134,15 @@ const NO_QUESTIONS: Question[] = [];
 
 /** Öğrenci sınavı, sürenin bu oranı dolmadan elle bitiremez. */
 const MIN_FINISH_RATIO = 0.3;
+
+/** Ödevde son teslime bu kadar kala geri sayım görünür. */
+const ODEV_GERI_SAYIM_MS = 60 * 60_000;
+/** Ödevde ekrana bu kadar dokunulmazsa öğrenci ara vermiş sayılır. */
+const ODEV_ARA_MS = 5 * 60_000;
+/** Sunucu son teslimden 10 dk sonrasına kadar gelen cevabı resmi sayar. */
+const ODEV_GEC_TESLIM_MS = 9 * 60_000;
+/** Son teslimi sunucuya sorarken en çok bu kadar beklenir. */
+const ODEV_SORMA_MS = 5_000;
 
 /** Palet başlığına sığması için uzun ders adlarını kısaltır. */
 const KISA_DERS_ADLARI: Record<string, string> = {
@@ -154,21 +170,16 @@ interface PaletGrubu {
   items: { q: Question; idx: number; no: number }[];
 }
 
-function buildDraftKey(
-  examId: string,
-  userId: string | undefined,
-  isPreviewMode: boolean
-): string {
-  return `arma_exam_draft_v1_${examId}_${userId ?? 'anon'}_${isPreviewMode ? 'preview' : 'live'}`;
-}
-
-function loadExamDraft(key: string): ExamDraftSnapshot | null {
+function loadExamDraft(
+  key: string,
+  maxAgeMs: number
+): ExamDraftSnapshot | null {
   try {
     const raw = window.localStorage.getItem(key);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<ExamDraftSnapshot>;
     if (!parsed || typeof parsed.savedAt !== 'number') return null;
-    if (Date.now() - parsed.savedAt > DRAFT_MAX_AGE_MS) {
+    if (Date.now() - parsed.savedAt > maxAgeMs) {
       window.localStorage.removeItem(key);
       return null;
     }
@@ -314,9 +325,17 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
     [exam.id, profile?.id, isPreviewMode]
   );
 
+  // Ödevde bekleme odası ve çözme süresi yoktur: öğrenci istediği an başlar,
+  // ara verir ve son teslime kadar kaldığı yerden devam eder
+  const odev = !isPreviewMode && odevMi(exam);
+  const soz = sinavSozleri(odev);
+
   const [initialDraft] = useState<ExamDraftSnapshot | null>(() => {
-    const draft = loadExamDraft(draftKey);
-    if (draft && isDraftFromEarlierWindow(draft, exam.starts_at)) {
+    const draft = loadExamDraft(
+      draftKey,
+      odev ? ODEV_DRAFT_MAX_AGE_MS : DRAFT_MAX_AGE_MS
+    );
+    if (draft && !odev && isDraftFromEarlierWindow(draft, exam.starts_at)) {
       clearExamDraft(draftKey);
       return null;
     }
@@ -350,6 +369,9 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
   const [liveEndsAt, setLiveEndsAt] = useState<string | null>(
     exam.ends_at ?? null
   );
+
+  /** Ödeve başka cihazda başlanmış: oradaki cevaplar burada yoktur */
+  const [baskaCihaz, setBaskaCihaz] = useState<boolean>(false);
 
   // Önizlemede ara ekran atlanır; zamanlı sınavda erken girildiyse Bekleme Odası açılır
   const startsInWaitingRoom =
@@ -515,6 +537,7 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
 
   const autoSubmittedRef = useRef<boolean>(false);
   const finishExamRef = useRef<(isAuto: boolean) => void>(() => {});
+  const sonTeslimRef = useRef<() => void>(() => {});
   const finishedRef = useRef<boolean>(pending !== null);
   const firstSendDelayRef = useRef<number>(0);
   const onCompleteRef = useRef(onComplete);
@@ -530,6 +553,7 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
     changeCounts,
     timeSpentMap,
     flaggedIds: Array.from(flaggedIds),
+    questionCount: sortedQuestions.length,
     deadlineMs,
     startedAtMs,
     fullName,
@@ -546,6 +570,7 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
     changeCounts,
     timeSpentMap,
     flaggedIds: Array.from(flaggedIds),
+    questionCount: sortedQuestions.length,
     deadlineMs,
     startedAtMs,
     fullName,
@@ -652,7 +677,8 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
 
   // Sınavı sunucuda başlatır ya da başlamış oturuma döner. Sorular, bitiş
   // saati ve katılım türü yanıtta gelir; saat gelmediyse bekleme odası açılır.
-  const beginServerSession = async (): Promise<void> => {
+  // devam: oturum daha önce başlamıştı (sayfa yenilendi, telefon kapandı)
+  const beginServerSession = async (devam = false): Promise<void> => {
     if (startingRef.current || unmountedRef.current) return;
     startingRef.current = true;
     setStartingSession(true);
@@ -669,10 +695,11 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
         // Bu cihazdaki taslak başka bir denemeden kaldıysa (ör. bu sürümden
         // önce) cevapları bu oturuma taşınmaz.
         const draftStarted = initialDraft?.startedAtMs ?? null;
-        if (
-          initialDraft &&
-          (draftStarted === null || Math.abs(draftStarted - serverStartedMs) > 5_000)
-        ) {
+        const taslakBuOturumun =
+          draftStarted !== null &&
+          Math.abs(draftStarted - serverStartedMs) <= 5_000;
+        setBaskaCihaz(odev && devam && !taslakBuOturumun);
+        if (initialDraft && !taslakBuOturumun) {
           setSelectedAnswers({});
           setChangeCounts({});
           setTimeSpentMap({});
@@ -730,7 +757,7 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
             return;
           case 'BASLADI':
             // Sayfa yenilendi ya da telefon kapandı: kaldığı yerden devam
-            await beginServerSession();
+            await beginServerSession(true);
             return;
           case 'BEKLIYOR':
             setWaitingRegistered(true);
@@ -857,6 +884,11 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
       waitingNowMs
     );
     if (sched.phase !== 'LIVE' && sched.phase !== 'ALWAYS_OPEN') return;
+    // Ödev açılınca kendiliğinden başlamaz, öğrenci kendisi başlatır
+    if (odev) {
+      setPhase('START');
+      return;
+    }
     if (!usesServerSession) {
       setPhase('IN_PROGRESS');
       return;
@@ -869,7 +901,19 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
     }, Math.random() * START_SPREAD_MS);
     // beginServerSession her çizimde yenilenir; tetik saate bağlı
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [phase, liveStartsAt, liveEndsAt, waitingNowMs, usesServerSession]);
+  }, [phase, liveStartsAt, liveEndsAt, waitingNowMs, usesServerSession, odev]);
+
+  // Ödevin başlama ekranında son teslime kalan süre güncel kalsın
+  useEffect(() => {
+    if (phase !== 'START' || !odev) return;
+    const guncelle = () => setWaitingNowMs(serverNow());
+    const ilk = window.setTimeout(guncelle, 0);
+    const id = window.setInterval(guncelle, 10_000);
+    return () => {
+      window.clearTimeout(ilk);
+      window.clearInterval(id);
+    };
+  }, [phase, odev]);
 
   // Sınav sırasında 30 sn'de bir sunucuya sinyal: öğretmen yoklamada kimin
   // çözdüğünü, kimin bağlantısının koptuğunu ve kaç soru cevaplandığını görür.
@@ -893,6 +937,8 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
         if (!cancelled && res.deadlineAt) {
           const next = new Date(res.deadlineAt).getTime();
           setDeadlineMs((prev) => (prev === next ? prev : next));
+          // Öğretmen son teslimi değiştirdiyse ekrandaki tarih de değişir
+          if (odev) setLiveEndsAt(res.deadlineAt);
         }
       } catch {
         // Bağlantı yoksa bir sonraki sinyalde yeniden denenir
@@ -921,7 +967,21 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
       window.clearTimeout(timer);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [phase, usesServerSession, exam.id]);
+  }, [phase, usesServerSession, exam.id, odev]);
+
+  // Ödevde öğrencinin ekrana son dokunduğu an; ara verdiği anlaşılsın diye
+  const sonDokunusRef = useRef<number>(0);
+  useEffect(() => {
+    if (phase !== 'IN_PROGRESS' || !odev) return;
+    const dokundu = () => {
+      sonDokunusRef.current = Date.now();
+    };
+    dokundu();
+    const olaylar = ['pointerdown', 'keydown', 'scroll'] as const;
+    olaylar.forEach((ad) => window.addEventListener(ad, dokundu, true));
+    return () =>
+      olaylar.forEach((ad) => window.removeEventListener(ad, dokundu, true));
+  }, [phase, odev]);
 
   // Sınav aktifken her saniye aktif sorunun süre sayacını 1 artır
   useEffect(() => {
@@ -930,6 +990,14 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
     const timer = window.setInterval(() => {
       const qId = currentQuestionIdRef.current;
       if (!qId) return;
+      // Ödeve verilen ara, sorunun çözme süresine yazılmaz
+      if (
+        odev &&
+        (document.visibilityState === 'hidden' ||
+          Date.now() - sonDokunusRef.current > ODEV_ARA_MS)
+      ) {
+        return;
+      }
       setTimeSpentMap((prev) => ({
         ...prev,
         [qId]: (prev[qId] ?? 0) + 1,
@@ -937,7 +1005,16 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
     }, 1000);
 
     return () => window.clearInterval(timer);
-  }, [phase]);
+  }, [phase, odev]);
+
+  // Ödeve ara: cevaplar bu cihazda kalır, öğretmen kaç soru yapıldığını görür
+  const handleAraVer = () => {
+    saveExamDraft(draftKey, { ...latestDraftRef.current, savedAt: Date.now() });
+    void sendExamHeartbeat(exam.id, answeredCountRef.current).catch(
+      () => undefined
+    );
+    onBackToLobby?.();
+  };
 
   // Oturum kaydı sunucuda kalır; öğretmen öğrencinin ayrıldığını, ekranından
   // sinyal gelmeyince görür.
@@ -1063,14 +1140,56 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
 
   finishExamRef.current = handleFinishExam;
 
+  // Son teslim gelince ekrandaki cevaplar kendiliğinden teslim edilir. Önce
+  // sunucuya sorulur: telefon uyurken öğretmen son teslimi uzatmış olabilir.
+  const handleSonTeslim = async () => {
+    const teslimMs = deadlineMs ?? serverNow();
+    try {
+      const { deadlineAt } = await Promise.race([
+        sendExamHeartbeat(exam.id, answeredCountRef.current),
+        new Promise<never>((_, reject) => {
+          window.setTimeout(() => reject(new Error('zaman aşımı')), ODEV_SORMA_MS);
+        }),
+      ]);
+      if (unmountedRef.current) return;
+      if (deadlineAt) {
+        setLiveEndsAt(deadlineAt);
+        const yeniMs = new Date(deadlineAt).getTime();
+        if (yeniMs > serverNow()) {
+          setDeadlineMs(yeniMs);
+          return;
+        }
+      }
+    } catch {
+      // Bağlantı yoksa bilinen son teslim geçerlidir
+    }
+    if (unmountedRef.current || finishedRef.current) return;
+    // Geç kalan cevap resmi sayılmaz, boş kâğıt da gönderilmez. Cevaplar bu
+    // cihazda kalır; öğretmen son teslimi uzatırsa öğrenci devam eder.
+    if (
+      answeredCountRef.current > 0 &&
+      serverNow() - teslimMs < ODEV_GEC_TESLIM_MS
+    ) {
+      finishExamRef.current(true);
+    } else {
+      setPhase('CLOSED');
+    }
+  };
+  // Sayaç her zaman son çizimdeki cevaplarla teslim etsin
+  useEffect(() => {
+    sonTeslimRef.current = () => void handleSonTeslim();
+  });
+
   // Sınav süresinin %30'u dolmadan öğrenci sınavı elle bitiremez (önizlemede
   // ve süre dolunca otomatik teslimde kural yok). Sınav penceresi daha erken
-  // kapanıyorsa kilit en geç o ana kadar sürer.
+  // kapanıyorsa kilit en geç o ana kadar sürer. Ödevin süresi olmadığı için
+  // kilidi de yoktur.
   const minFinishElapsedMs = Math.round(
     (exam.duration_minutes ?? 40) * 60 * 1000 * MIN_FINISH_RATIO
   );
   const finishLockLeftMs =
     !isPreviewMode &&
+    !odev &&
     startedAtMs !== null &&
     deadlineMs !== null &&
     remainingMs !== null
@@ -1205,7 +1324,8 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
       setRemainingMs(left);
       if (left === 0 && !autoSubmittedRef.current) {
         autoSubmittedRef.current = true;
-        finishExamRef.current(true);
+        if (odev) sonTeslimRef.current();
+        else finishExamRef.current(true);
       }
     };
 
@@ -1220,6 +1340,7 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
     exam.duration_minutes,
     liveEndsAt,
     participationType,
+    odev,
   ]);
 
   const handleRetake = () => {
@@ -1247,6 +1368,13 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
   // =========================================================================
   if (phase === 'CONNECTING' || phase === 'CLOSED') {
     const closed = phase === 'CLOSED';
+    const odevBitti =
+      odev &&
+      getExamScheduleState({
+        starts_at: liveStartsAt,
+        // Başlatma reddedilince sunucu saatleri göndermez
+        ends_at: liveEndsAt ?? exam.ends_at,
+      }).phase === 'ENDED';
     return (
       <div className="max-w-xl mx-auto p-6 md:p-10">
         <div
@@ -1256,14 +1384,18 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
           <h2 className="text-lg font-black text-slate-900">{exam.title}</h2>
           {closed ? (
             <p className="text-sm font-semibold text-rose-700">
-              {closedReason ?? 'Bu sınava şu an girilemez.'}
+              {!odevBitti
+                ? (closedReason ?? `Bu ${soz.ada} şu an girilemez.`)
+                : Object.values(selectedAnswers).some(Boolean)
+                  ? 'Bu ödevin son teslimi geçti, cevapların teslim edilmedi. Cevapların bu cihazda duruyor: öğretmenin son teslimi uzatırsa kaldığın yerden devam edebilirsin.'
+                  : 'Bu ödevin son teslimi geçti.'}
             </p>
           ) : sessionError || startingSession ? (
             <>
               <p className="text-sm text-slate-600">
                 {startingSession
-                  ? 'Sınavın açılıyor...'
-                  : 'Sınav bilgileri alınamadı.'}
+                  ? `${soz.Adin} açılıyor...`
+                  : `${soz.Ad} bilgileri alınamadı.`}
               </p>
               {sessionError && !startingSession && (
                 <>
@@ -1284,7 +1416,7 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
               )}
             </>
           ) : (
-            <p className="text-sm text-slate-600">Sınav bilgileri alınıyor...</p>
+            <p className="text-sm text-slate-600">{soz.Ad} bilgileri alınıyor...</p>
           )}
           {onBackToLobby && (
             <div>
@@ -1310,6 +1442,33 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
       { starts_at: liveStartsAt, ends_at: liveEndsAt },
       waitingNowMs
     );
+    if (odev) {
+      return (
+        <div className="max-w-xl mx-auto p-6 md:p-10">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-8 text-center space-y-4">
+            <h1 className="text-lg font-black text-slate-900">{exam.title}</h1>
+            <p className="text-sm text-slate-600 leading-relaxed">
+              Bu ödev henüz açılmadı.
+              {liveStartsAt && (
+                <>
+                  <br />
+                  Açılış: <strong>{gunVeSaat(liveStartsAt)}</strong>
+                </>
+              )}
+            </p>
+            {onBackToLobby && (
+              <button
+                type="button"
+                onClick={handleLeaveWaitingRoom}
+                className="px-5 py-2.5 rounded-xl bg-white border border-slate-200 text-slate-700 text-sm font-bold cursor-pointer hover:border-indigo-300"
+              >
+                ← Lobiye Dön
+              </button>
+            )}
+          </div>
+        </div>
+      );
+    }
     const windowText = formatScheduleWindow(liveStartsAt, liveEndsAt);
     const opening = sched.phase === 'LIVE' || sched.phase === 'ALWAYS_OPEN';
 
@@ -1395,11 +1554,20 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-8 text-center space-y-4">
           <div className="text-4xl">✅</div>
           <h2 className="text-lg font-black text-slate-900">
-            Bu sınavı zaten tamamladın
+            Bu {soz.adi} zaten tamamladın
           </h2>
           <p className="text-sm text-slate-600">
-            {exam.title} sınavına daha önce katıldın. Her sınava bir kez
-            girilebilir; sonuçlarını karnende görebilirsin.
+            {odev ? (
+              <>
+                {exam.title}: cevapların teslim edildi. Her ödev bir kez yapılır;
+                sonuçlarını son teslimden sonra karnende görebilirsin.
+              </>
+            ) : (
+              <>
+                {exam.title} sınavına daha önce katıldın. Her sınava bir kez
+                girilebilir; sonuçlarını karnende görebilirsin.
+              </>
+            )}
           </p>
           <div className="flex flex-col sm:flex-row gap-2 justify-center pt-2">
             {priorAttempt && onViewCompletedReport && (
@@ -1430,6 +1598,9 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
   // FAZ 1: SINAV GİRİŞ EKRANI (YALNIZCA GERÇEK ÖĞRENCİ / SERBEST MOD)
   // =========================================================================
   if (phase === 'START') {
+    const teslimeKalanMs = liveEndsAt
+      ? new Date(liveEndsAt).getTime() - waitingNowMs
+      : null;
     return (
       <div className="max-w-xl mx-auto p-6 md:p-10 space-y-4">
         {onBackToLobby && (
@@ -1446,9 +1617,11 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
           <div className="bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 text-white p-7 space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="px-3 py-1 rounded-full bg-indigo-500/20 border border-indigo-400/30 text-indigo-200 text-xs font-bold uppercase tracking-wider">
-                {exam.exam_scope === 'CLASSROOM'
-                  ? 'Kurum / Sınıf Denemesi'
-                  : 'Türkiye Geneli Deneme'}
+                {odev
+                  ? 'Ödev'
+                  : exam.exam_scope === 'CLASSROOM'
+                    ? 'Kurum / Sınıf Denemesi'
+                    : 'Türkiye Geneli Deneme'}
               </span>
               {exam.exam_code && (
                 <span className="font-mono text-xs font-bold px-2.5 py-1 rounded-lg bg-slate-800 border border-slate-700 text-indigo-200">
@@ -1458,7 +1631,8 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
             </div>
             <h1 className="text-2xl font-extrabold">{exam.title}</h1>
             <p className="text-xs text-slate-300">
-              {questionCount} Soru • {exam.duration_minutes ?? 40} dk •
+              {questionCount} Soru •{' '}
+              {odev ? '' : `${exam.duration_minutes ?? 40} dk • `}
               Yanlış Götürme: {exam.wrong_penalty_ratio}
             </p>
           </div>
@@ -1515,7 +1689,28 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
               </div>
             </div>
 
-            {isLockedMode ? (
+            {odev && liveEndsAt ? (
+              <div className="p-4 rounded-xl border border-violet-200 bg-violet-50 text-sm text-violet-950 space-y-2 leading-relaxed">
+                <p className="font-extrabold">
+                  Son teslim: {gunVeSaat(liveEndsAt)}
+                </p>
+                <p>
+                  İstediğin zaman ara verebilirsin. Cevapların bu cihazda
+                  saklanır, aynı telefondan ya da bilgisayardan kaldığın yerden
+                  devam edersin.
+                </p>
+                <p>
+                  Bitirince <strong>Ödevi Teslim Et</strong> düğmesine bas.
+                </p>
+                {teslimeKalanMs !== null &&
+                  teslimeKalanMs > 0 &&
+                  teslimeKalanMs < ODEV_GERI_SAYIM_MS && (
+                    <p className="px-3 py-2 rounded-lg bg-amber-100 font-bold text-amber-950">
+                      Son teslime {kalanSure(teslimeKalanMs)} kaldı.
+                    </p>
+                  )}
+              </div>
+            ) : isLockedMode ? (
               <div
                 className={`p-4 rounded-xl border text-xs space-y-1 ${
                   participationType === 'OFFICIAL'
@@ -1591,7 +1786,7 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
 
             {sessionError && !startingSession && (
               <p role="alert" className="text-xs font-semibold text-rose-700">
-                Sınav başlatılamadı: {sessionError} Tekrar deneyebilirsin.
+                {soz.Ad} başlatılamadı: {sessionError} Tekrar deneyebilirsin.
               </p>
             )}
 
@@ -1608,8 +1803,8 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
               {!priorChecked
                 ? 'Kontrol ediliyor...'
                 : startingSession
-                  ? 'Sınav açılıyor...'
-                  : 'Sınava Başla →'}
+                  ? `${soz.Ad} açılıyor...`
+                  : `${soz.Ada} Başla →`}
             </button>
           </form>
         </div>
@@ -1706,6 +1901,7 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
           <ResultsPendingCard
             examTitle={exam.title}
             endsAt={liveEndsAt}
+            odev={odev}
             onCheck={checkHiddenResults}
           />
         ) : (
@@ -1727,7 +1923,7 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
       <div className="max-w-xl mx-auto p-8 text-center space-y-4">
         <div className="bg-white p-8 rounded-2xl border border-slate-200 space-y-3">
           <p className="text-sm font-bold text-slate-700">
-            Bu sınava henüz soru eklenmemiş.
+            Bu {soz.ada} henüz soru eklenmemiş.
           </p>
           {onBackToLobby && (
             <button
@@ -1785,10 +1981,31 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
   // =========================================================================
   return (
     <div className="max-w-5xl mx-auto p-4 sm:p-6 md:p-8 space-y-4">
+      {odev && (
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          {onBackToLobby && (
+            <button
+              type="button"
+              onClick={handleAraVer}
+              className="px-4 py-2 rounded-xl border border-slate-300 bg-white hover:border-violet-400 text-slate-700 text-xs font-bold cursor-pointer"
+            >
+              ← Ara ver
+            </button>
+          )}
+          {liveEndsAt && (
+            <p className="text-xs font-bold text-violet-900">
+              Son teslim: {gunVeSaat(liveEndsAt)}
+            </p>
+          )}
+        </div>
+      )}
+
       {showRestoredBanner && (
         <div className="bg-emerald-50 border border-emerald-200 rounded-2xl px-4 py-2.5 flex items-center justify-between gap-3 text-xs text-emerald-900">
           <span className="font-bold">
-            ✓ Önceki oturumdan işaretlediğin cevaplar otomatik geri yüklendi.
+            {odev
+              ? '✓ Kaldığın yerden devam ediyorsun, önceki cevapların duruyor.'
+              : '✓ Önceki oturumdan işaretlediğin cevaplar otomatik geri yüklendi.'}
           </span>
           <button
             type="button"
@@ -1798,6 +2015,13 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
             Tamam
           </button>
         </div>
+      )}
+
+      {baskaCihaz && (
+        <p className="bg-amber-50 border border-amber-300 rounded-2xl px-4 py-2.5 text-xs font-bold text-amber-950 leading-relaxed">
+          Bu ödeve başka bir telefonda ya da bilgisayarda başlamışsın. Oradaki
+          cevapların burada görünmez; mümkünse oradan devam et.
+        </p>
       )}
 
       {isPreviewMode && (
@@ -1849,22 +2073,25 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
                     {kisaDersAdi(currentQuestion.subject)}
                   </span>
                 )}
-                {remainingMs !== null && (
-                  <span
-                    className={`font-mono px-2.5 py-1 rounded-lg text-xs font-black border ${
-                      remainingMs <= 60_000
-                        ? 'bg-rose-600 text-white border-rose-700 animate-pulse'
-                        : remainingMs <= 300_000
-                          ? 'bg-amber-100 text-amber-900 border-amber-300'
-                          : 'bg-slate-900 text-emerald-300 border-slate-800'
-                    }`}
-                  >
-                    ⏱ {formatCountdown(remainingMs)}
+                {remainingMs !== null &&
+                  (!odev || remainingMs <= ODEV_GERI_SAYIM_MS) && (
+                    <span
+                      className={`font-mono px-2.5 py-1 rounded-lg text-xs font-black border ${
+                        remainingMs <= 60_000
+                          ? 'bg-rose-600 text-white border-rose-700 animate-pulse'
+                          : remainingMs <= 300_000
+                            ? 'bg-amber-100 text-amber-900 border-amber-300'
+                            : 'bg-slate-900 text-emerald-300 border-slate-800'
+                      }`}
+                    >
+                      ⏱ {formatCountdown(remainingMs)}
+                    </span>
+                )}
+                {!odev && (
+                  <span className="text-xs text-slate-500 font-semibold">
+                    Bu soru: {timeSpentMap[currentQuestion.id] ?? 0} sn
                   </span>
                 )}
-                <span className="text-xs text-slate-500 font-semibold">
-                  Bu soru: {timeSpentMap[currentQuestion.id] ?? 0} sn
-                </span>
                 {!isPreviewMode && participationType === 'GUEST' && (
                   <span className="px-2 py-0.5 rounded bg-fuchsia-100 text-fuchsia-800 text-[10px] font-extrabold uppercase">
                     Misafir Modu
@@ -1969,11 +2196,35 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
                 >
                   {isPreviewMode
                     ? 'Önizlemeyi Bitir & Karneyi Gör'
-                    : 'Sınavı Bitir & Karnemi Gör'}
+                    : odev
+                      ? 'Ödevi Teslim Et'
+                      : 'Sınavı Bitir & Karnemi Gör'}
                 </button>
               )}
             </div>
           </div>
+
+          {/* Bitirip düğmeye basmayan öğrencinin ödevi gitmez */}
+          {odev && answeredCount === sortedQuestions.length && (
+            <div
+              role="status"
+              className="rounded-2xl border border-emerald-300 bg-emerald-50 p-4 flex flex-wrap items-center justify-between gap-3"
+            >
+              <p className="text-sm font-bold text-emerald-950 leading-relaxed">
+                Bütün soruları cevapladın. Ödevinin öğretmenine gitmesi için
+                teslim et.
+              </p>
+              {currentIdx < sortedQuestions.length - 1 && (
+                <button
+                  type="button"
+                  onClick={requestFinishExam}
+                  className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer"
+                >
+                  Ödevi Teslim Et
+                </button>
+              )}
+            </div>
+          )}
         </div>
 
         <aside className="space-y-4 lg:sticky lg:top-4 lg:self-start">
@@ -2095,7 +2346,11 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
               onClick={requestFinishExam}
               className="w-full py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-bold cursor-pointer transition-colors"
             >
-              {isPreviewMode ? 'Önizlemeyi Bitir' : 'Sınavı Erken Bitir'}
+              {isPreviewMode
+                ? 'Önizlemeyi Bitir'
+                : odev
+                  ? 'Ödevi Teslim Et'
+                  : 'Sınavı Erken Bitir'}
             </button>
           </div>
         </aside>
@@ -2115,7 +2370,9 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
             >
               {isPreviewMode
                 ? 'Önizlemeyi bitirmek istiyor musun?'
-                : 'Sınavı bitirmek istiyor musun?'}
+                : odev
+                  ? 'Ödevi teslim etmek istiyor musun?'
+                  : 'Sınavı bitirmek istiyor musun?'}
             </h2>
             <div className="grid grid-cols-3 gap-2 text-center">
               <div className="rounded-xl bg-emerald-50 border border-emerald-200 py-2">
@@ -2135,8 +2392,9 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
             </div>
             {!isPreviewMode && (
               <p className="text-xs text-slate-600 leading-relaxed">
-                Bitirdikten sonra cevaplarını değiştiremez ve sınava geri
-                dönemezsin.
+                {odev
+                  ? 'Teslim ettikten sonra cevaplarını değiştiremezsin.'
+                  : 'Bitirdikten sonra cevaplarını değiştiremez ve sınava geri dönemezsin.'}
               </p>
             )}
             <div className="flex gap-2">
@@ -2146,7 +2404,7 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
                 onClick={() => setConfirmFinishOpen(false)}
                 className="flex-1 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold cursor-pointer"
               >
-                Sınava Dön
+                {soz.Ada} Dön
               </button>
               <button
                 type="button"
@@ -2156,7 +2414,7 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
                 }}
                 className="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer"
               >
-                Evet, Bitir
+                {odev ? 'Evet, Teslim Et' : 'Evet, Bitir'}
               </button>
             </div>
           </div>

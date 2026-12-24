@@ -30,6 +30,7 @@ import {
   loadSmartboardSession,
   saveSmartboardSession,
 } from './utils/smartboardStorage';
+import { odevMi } from './utils/odev';
 import type {
   Exam,
   ExamDataset,
@@ -788,6 +789,7 @@ function App() {
             <ResultsPendingCard
               examTitle={dataset.exam.title}
               endsAt={dataset.exam.ends_at ?? null}
+              odev={odevMi(dataset.exam)}
               onCheck={handleRefreshResults}
             />
           ) : (

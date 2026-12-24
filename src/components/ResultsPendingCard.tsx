@@ -10,6 +10,8 @@ const RETRY_AFTER_ERROR_MS = 10_000;
 interface ResultsPendingCardProps {
   examTitle: string;
   endsAt: string | null;
+  /** Ödevde "sınav herkes için bitince" yerine son teslim yazar */
+  odev?: boolean;
   /** Sonuçlar açıldıysa null, açılmadıysa beklenecek saniyeyi döndürür. */
   onCheck: () => Promise<number | null>;
 }
@@ -33,6 +35,7 @@ function firstDelay(endsAt: string | null): number {
 export const ResultsPendingCard: React.FC<ResultsPendingCardProps> = ({
   examTitle,
   endsAt,
+  odev = false,
   onCheck,
 }) => {
   const [opensAtMs, setOpensAtMs] = useState<number | null>(() => {
@@ -103,7 +106,9 @@ export const ResultsPendingCard: React.FC<ResultsPendingCardProps> = ({
         {opensAtLabel ? (
           <>
             <p className="text-sm text-slate-600 leading-relaxed">
-              Netin, sıralaman ve çözümler sınav herkes için bitince açılacak:
+              {odev
+                ? 'Netin, sıralaman ve çözümler ödevin son tesliminden sonra açılacak:'
+                : 'Netin, sıralaman ve çözümler sınav herkes için bitince açılacak:'}
             </p>
             <p className="text-lg font-black text-indigo-700">{opensAtLabel}</p>
             <p className="text-xs text-slate-500 leading-relaxed">

@@ -13,6 +13,8 @@ import {
   formatCountdown,
   getExamScheduleState,
 } from '../utils/examSchedule';
+import { gunVeSaat, kalanSure, odevMi } from '../utils/odev';
+import { odevEksikMesaji } from '../utils/odevDuyurusu';
 
 interface ExamAttendanceDrawerProps {
   exam: Exam;
@@ -68,6 +70,28 @@ function viewOf(status: AttendanceStatus, phase: Phase): StatusView {
   }
 }
 
+/** Ödevde bekleme odası yoktur; öğrenci istediği saatte başlar, ara verebilir. */
+function odevViewOf(status: AttendanceStatus): StatusView {
+  switch (status) {
+    case 'TESLIM_ETTI':
+    case 'COZUYOR':
+      return viewOf(status, 'LIVE');
+    case 'BAGLANTI_YOK':
+      return { label: 'Başladı, bitirmedi', missing: true, badge: 'bg-amber-100 text-amber-900' };
+    case 'SURE_DOLDU':
+    case 'TESLIM_ETMEDI':
+      return { label: 'Başladı, teslim etmedi', missing: true, badge: 'bg-amber-100 text-amber-900' };
+    case 'BEKLIYOR':
+    case 'AYRILDI':
+      return { label: 'Baktı, başlamadı', missing: true, badge: 'bg-amber-100 text-amber-900' };
+    case 'KATILMADI':
+      return { label: 'Yapmadı', missing: true, badge: 'bg-rose-100 text-rose-700' };
+    case 'GIRMEDI':
+    default:
+      return { label: 'Başlamadı', missing: true, badge: 'bg-slate-100 text-slate-700' };
+  }
+}
+
 /** Listede önce dikkat isteyenler, sonra tamamlananlar */
 const ORDER: AttendanceStatus[] = [
   'BAGLANTI_YOK',
@@ -89,13 +113,28 @@ function fmtTime(iso: string | null): string {
   });
 }
 
-function fmtAgo(iso: string | null, nowMs: number): string {
+/** "26 Ara 20:15": ödev günlerce sürer, saat tek başına yetmez */
+function fmtDayTime(iso: string | null): string {
+  if (!iso) return '';
+  return new Date(iso).toLocaleString('tr-TR', {
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+function fmtAgo(
+  iso: string | null,
+  nowMs: number,
+  fmt: (iso: string | null) => string
+): string {
   if (!iso) return '';
   const sec = Math.max(0, Math.round((nowMs - new Date(iso).getTime()) / 1000));
   if (sec < 60) return `${sec} sn önce`;
   const min = Math.round(sec / 60);
   if (min < 60) return `${min} dk önce`;
-  return fmtTime(iso);
+  return fmt(iso);
 }
 
 export const ExamAttendanceDrawer: React.FC<ExamAttendanceDrawerProps> = ({
@@ -165,6 +204,14 @@ export const ExamAttendanceDrawer: React.FC<ExamAttendanceDrawerProps> = ({
         ? 'AFTER'
         : 'LIVE';
 
+  const odev = odevMi(exam);
+  const view = useCallback(
+    (status: AttendanceStatus) =>
+      odev ? odevViewOf(status) : viewOf(status, phase),
+    [odev, phase]
+  );
+  const fmt = odev ? fmtDayTime : fmtTime;
+
   const students = useMemo(() => attendance?.students ?? [], [attendance]);
 
   // Şube sekmeleri: yoklamada görünen sınıflar (sunucu öğretmenin
@@ -207,17 +254,17 @@ export const ExamAttendanceDrawer: React.FC<ExamAttendanceDrawerProps> = ({
     [visible]
   );
 
-  const present = sorted.filter((s) => !viewOf(s.status, phase).missing);
-  const missing = sorted.filter((s) => viewOf(s.status, phase).missing);
+  const present = sorted.filter((s) => !view(s.status).missing);
+  const missing = sorted.filter((s) => view(s.status).missing);
 
   const counts = useMemo(() => {
     const c = new Map<string, number>();
     for (const s of visible) {
-      const label = viewOf(s.status, phase).label;
+      const label = view(s.status).label;
       c.set(label, (c.get(label) ?? 0) + 1);
     }
     return Array.from(c.entries());
-  }, [visible, phase]);
+  }, [visible, view]);
 
   const total = visible.length;
   const doneCount = visible.filter((s) =>
@@ -231,10 +278,11 @@ export const ExamAttendanceDrawer: React.FC<ExamAttendanceDrawerProps> = ({
       ? 'Tüm Atanan Sınıflar'
       : (classTabs.find((t) => t.id === selectedClassId)?.name ?? '');
 
-  // Hatırlatma yalnızca sınava henüz hiç girmeyenler için
-  const notEntered = visible.filter(
-    (s) => s.status === 'GIRMEDI' || s.status === 'AYRILDI'
-  );
+  // Hatırlatma yalnızca sınava henüz hiç girmeyenler için; ödevde yarım
+  // bırakanlar da çağrılır
+  const notEntered = odev
+    ? missing
+    : visible.filter((s) => s.status === 'GIRMEDI' || s.status === 'AYRILDI');
 
   const handleStartExamEarly = async () => {
     const confirmMsg = allReady
@@ -265,8 +313,14 @@ export const ExamAttendanceDrawer: React.FC<ExamAttendanceDrawerProps> = ({
       .map((m, idx) => `${idx + 1}. ${m.fullName}`)
       .join('\n');
 
-    const text =
-      phase === 'BEFORE'
+    const text = odev && endsAt
+      ? odevEksikMesaji({
+          baslik: exam.title,
+          sinif: selectedLabel,
+          teslimIso: endsAt,
+          adlar: notEntered.map((s) => s.fullName),
+        })
+      : phase === 'BEFORE'
         ? `Merhaba değerli velilerimiz,\n"${exam.title}" (${selectedLabel}) sınavı birazdan başlıyor. Henüz bekleme odasına katılmayan öğrencilerimiz:\n\n${names}\n\nGiriş yapıp bekleme odasına geçmelerini rica ederim.`
         : `Merhaba değerli velilerimiz,\n"${exam.title}" (${selectedLabel}) sınavı başladı. Henüz sınava başlamayan öğrencilerimiz:\n\n${names}\n\n${exam.exam_code ? `Sınav Kodu: ${exam.exam_code}\n` : ''}Hemen giriş yapmalarını rica ederim.`;
 
@@ -282,27 +336,29 @@ export const ExamAttendanceDrawer: React.FC<ExamAttendanceDrawerProps> = ({
   const detailOf = (s: AttendanceEntry): string => {
     switch (s.status) {
       case 'TESLIM_ETTI':
-        return `${fmtTime(s.submittedAt)}${s.participationType === 'GUEST' ? ' · gölge' : ''}`;
+        return `${fmt(s.submittedAt)}${s.participationType === 'GUEST' ? ' · gölge' : ''}`;
       case 'COZUYOR':
         return s.answeredCount !== null
           ? `${s.answeredCount} cevap`
-          : `başladı ${fmtTime(s.startedAt)}`;
+          : `başladı ${fmt(s.startedAt)}`;
       case 'BAGLANTI_YOK':
-        return `son sinyal ${fmtAgo(s.lastSeenAt, nowMs)}`;
+        return odev
+          ? `${s.answeredCount ?? 0} cevap · son giriş ${fmtAgo(s.lastSeenAt, nowMs, fmt)}`
+          : `son sinyal ${fmtAgo(s.lastSeenAt, nowMs, fmt)}`;
       case 'SURE_DOLDU':
       case 'TESLIM_ETMEDI':
         return s.answeredCount !== null ? `${s.answeredCount} cevap` : '';
       case 'BEKLIYOR':
-        return fmtTime(s.joinedAt);
+        return fmt(s.joinedAt);
       case 'AYRILDI':
-        return `son görülme ${fmtAgo(s.lastSeenAt, nowMs)}`;
+        return `son görülme ${fmtAgo(s.lastSeenAt, nowMs, fmt)}`;
       default:
         return '';
     }
   };
 
   const renderRow = (s: AttendanceEntry) => {
-    const v = viewOf(s.status, phase);
+    const v = view(s.status);
     const detail = detailOf(s);
     return (
       <div
@@ -331,9 +387,14 @@ export const ExamAttendanceDrawer: React.FC<ExamAttendanceDrawerProps> = ({
     );
   };
 
-  const presentTitle =
-    phase === 'BEFORE' ? 'Bekleme Odasında' : phase === 'LIVE' ? 'Sınavda' : 'Teslim Edenler';
-  const missingTitle = phase === 'AFTER' ? 'Teslim Etmeyenler' : 'Eksikler';
+  const presentTitle = odev
+    ? 'Yapanlar'
+    : phase === 'BEFORE' ? 'Bekleme Odasında' : phase === 'LIVE' ? 'Sınavda' : 'Teslim Edenler';
+  const missingTitle = odev
+    ? phase === 'AFTER' ? 'Tamamlamayanlar' : 'Henüz tamamlamayanlar'
+    : phase === 'AFTER' ? 'Teslim Etmeyenler' : 'Eksikler';
+  // Ödev açılmadan önce bekleme odası olmadığı için gösterilecek durum da yok
+  const odevAcilmadi = odev && phase === 'BEFORE';
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
@@ -346,7 +407,13 @@ export const ExamAttendanceDrawer: React.FC<ExamAttendanceDrawerProps> = ({
                 className={`w-2 h-2 rounded-full ${phase === 'AFTER' ? 'bg-slate-400' : 'bg-emerald-400 animate-pulse'}`}
               />
               <span className="text-[10px] font-bold uppercase tracking-widest text-indigo-300">
-                {phase === 'BEFORE'
+                {odev
+                  ? phase === 'BEFORE'
+                    ? `Ödev • Açılmasına ${kalanSure(scheduleState.msUntilStart)}`
+                    : phase === 'LIVE'
+                      ? `Ödev • Son teslime ${kalanSure(scheduleState.msUntilEnd ?? 0)}`
+                      : 'Ödev bitti • Katılım Özeti'
+                  : phase === 'BEFORE'
                   ? `Bekleme Odası • Başlamasına ${formatCountdown(scheduleState.msUntilStart)}`
                   : phase === 'LIVE'
                     ? scheduleState.msUntilEnd !== null
@@ -359,7 +426,7 @@ export const ExamAttendanceDrawer: React.FC<ExamAttendanceDrawerProps> = ({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            {phase === 'BEFORE' && canStart && (
+            {phase === 'BEFORE' && canStart && !odev && (
               <button
                 type="button"
                 disabled={startingNow}
@@ -389,7 +456,7 @@ export const ExamAttendanceDrawer: React.FC<ExamAttendanceDrawerProps> = ({
         </div>
 
         {/* ŞUBE SEKMELERİ */}
-        {classTabs.length > 0 && (
+        {classTabs.length > 0 && !odevAcilmadi && (
           <div className="px-6 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center gap-2">
             {classTabs.length > 1 && (
               <button
@@ -435,56 +502,58 @@ export const ExamAttendanceDrawer: React.FC<ExamAttendanceDrawerProps> = ({
         )}
 
         {/* İLERLEME VE DURUM ÖZETİ */}
-        <div className="px-6 py-4 border-b border-slate-100 space-y-3">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex-1 space-y-1.5">
-              <div className="flex items-center justify-between text-xs font-bold">
-                <span className="text-slate-700">
-                  {selectedLabel}: {doneCount} / {total}{' '}
-                  {phase === 'BEFORE'
-                    ? 'öğrenci bekleme odasında'
-                    : 'öğrenci teslim etti'}
-                </span>
-                <span className="text-indigo-700">%{completionPct}</span>
+        {!odevAcilmadi && (
+          <div className="px-6 py-4 border-b border-slate-100 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex-1 space-y-1.5">
+                <div className="flex items-center justify-between text-xs font-bold">
+                  <span className="text-slate-700">
+                    {selectedLabel}: {doneCount} / {total}{' '}
+                    {phase === 'BEFORE'
+                      ? 'öğrenci bekleme odasında'
+                      : 'öğrenci teslim etti'}
+                  </span>
+                  <span className="text-indigo-700">%{completionPct}</span>
+                </div>
+                <div className="h-2 rounded-full bg-slate-200 overflow-hidden">
+                  <div
+                    className="h-full bg-emerald-500 transition-all duration-300"
+                    style={{ width: `${completionPct}%` }}
+                  />
+                </div>
               </div>
-              <div className="h-2 rounded-full bg-slate-200 overflow-hidden">
-                <div
-                  className="h-full bg-emerald-500 transition-all duration-300"
-                  style={{ width: `${completionPct}%` }}
-                />
-              </div>
+
+              {phase !== 'AFTER' && notEntered.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleCopyWhatsAppReminder}
+                  className={`px-4 py-2 rounded-xl text-xs font-bold cursor-pointer shrink-0 transition-colors ${
+                    copiedReminder
+                      ? 'bg-emerald-600 text-white'
+                      : 'bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300'
+                  }`}
+                >
+                  {copiedReminder
+                    ? '✓ Hatırlatma Metni Kopyalandı'
+                    : `WhatsApp Hatırlatma Kopyala (${notEntered.length})`}
+                </button>
+              )}
             </div>
 
-            {phase !== 'AFTER' && notEntered.length > 0 && (
-              <button
-                type="button"
-                onClick={handleCopyWhatsAppReminder}
-                className={`px-4 py-2 rounded-xl text-xs font-bold cursor-pointer shrink-0 transition-colors ${
-                  copiedReminder
-                    ? 'bg-emerald-600 text-white'
-                    : 'bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300'
-                }`}
-              >
-                {copiedReminder
-                  ? '✓ Hatırlatma Metni Kopyalandı'
-                  : `WhatsApp Hatırlatma Kopyala (${notEntered.length})`}
-              </button>
+            {counts.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {counts.map(([label, n]) => (
+                  <span
+                    key={label}
+                    className="px-2 py-0.5 rounded-full bg-slate-100 text-[10px] font-bold text-slate-700"
+                  >
+                    {label}: {n}
+                  </span>
+                ))}
+              </div>
             )}
           </div>
-
-          {counts.length > 0 && (
-            <div className="flex flex-wrap gap-1.5">
-              {counts.map(([label, n]) => (
-                <span
-                  key={label}
-                  className="px-2 py-0.5 rounded-full bg-slate-100 text-[10px] font-bold text-slate-700"
-                >
-                  {label}: {n}
-                </span>
-              ))}
-            </div>
-          )}
-        </div>
+        )}
 
         {/* LİSTE İÇERİĞİ */}
         <div className="p-6 overflow-y-auto flex-1">
@@ -504,6 +573,12 @@ export const ExamAttendanceDrawer: React.FC<ExamAttendanceDrawerProps> = ({
           {loading && !attendance ? (
             <p className="text-center text-xs font-bold text-slate-500 py-8">
               Yoklama alınıyor...
+            </p>
+          ) : odevAcilmadi && startsAt ? (
+            <p className="text-center text-sm font-semibold text-slate-600 py-8 leading-relaxed">
+              Açılış: {gunVeSaat(startsAt)}
+              <br />
+              Öğrenciler ödevi yaptıkça burada göreceksin.
             </p>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
@@ -550,10 +625,22 @@ export const ExamAttendanceDrawer: React.FC<ExamAttendanceDrawerProps> = ({
           )}
 
           <p className="mt-4 text-[10px] text-slate-500 leading-relaxed">
-            Durumlar sunucu saatine göre {REFRESH_MS / 1000} saniyede bir
-            yenilenir. Öğrencinin ekranından 75 saniyedir sinyal gelmiyorsa
-            bağlantısı yok sayılır. Öğretmen ve yönetici hesapları listede
-            yer almaz.
+            {odev ? (
+              phase === 'LIVE' && (
+                <>
+                  Ödevi bitirmeyen öğrenci, son teslime kadar aynı telefondan ya
+                  da bilgisayardan girip kaldığı yerden devam edebilir. Bitirince
+                  “Ödevi Teslim Et” düğmesine basması gerekir.{' '}
+                </>
+              )
+            ) : (
+              <>
+                Durumlar sunucu saatine göre {REFRESH_MS / 1000} saniyede bir
+                yenilenir. Öğrencinin ekranından 75 saniyedir sinyal gelmiyorsa
+                bağlantısı yok sayılır.{' '}
+              </>
+            )}
+            Öğretmen ve yönetici hesapları listede yer almaz.
           </p>
         </div>
       </div>

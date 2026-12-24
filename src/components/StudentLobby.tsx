@@ -26,6 +26,8 @@ import {
   formatScheduleWindow,
   getExamScheduleState,
 } from '../utils/examSchedule';
+import { gunVeSaat, kalanSure, odevMi } from '../utils/odev';
+import { yarimKalan } from '../utils/sinavTaslagi';
 
 interface StudentLobbyProps {
   studentId: string;
@@ -295,7 +297,7 @@ export const StudentLobby: React.FC<StudentLobbyProps> = ({
           return {
             allowed: false,
             participationType: 'GUEST',
-            reason: 'Sınav süresi doldu.',
+            reason: odevMi(ex) ? 'Son teslim geçti.' : 'Sınav süresi doldu.',
           };
         }
 
@@ -432,7 +434,13 @@ export const StudentLobby: React.FC<StudentLobbyProps> = ({
     const attempt = completedMap.get(ex.id);
     const access = resolveAccess(ex);
     const sched = getExamScheduleState(ex, nowMs);
-    const scheduleLabel = formatScheduleWindow(ex.starts_at, ex.ends_at);
+    const odev = odevMi(ex);
+    const scheduleLabel =
+      odev && ex.ends_at
+        ? `Son teslim: ${gunVeSaat(ex.ends_at)}`
+        : formatScheduleWindow(ex.starts_at, ex.ends_at);
+    // Ödeve bu cihazda başlayıp ara veren öğrenci kaldığı yerden devam eder
+    const yarim = odev && !attempt ? yarimKalan(ex.id, studentId) : null;
     const isArchived =
       (ex.status ?? 'PUBLISHED').toUpperCase() === 'CLOSED' ||
       sched.phase === 'ENDED';
@@ -465,6 +473,10 @@ export const StudentLobby: React.FC<StudentLobbyProps> = ({
             ) : isArchived ? (
               <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-extrabold">
                 Arşiv
+              </span>
+            ) : odev ? (
+              <span className="px-2.5 py-0.5 rounded-full bg-violet-600 text-white text-[10px] font-extrabold">
+                Ödev
               </span>
             ) : (
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-extrabold">
@@ -511,8 +523,8 @@ export const StudentLobby: React.FC<StudentLobbyProps> = ({
           {/* META VE SAAT */}
           <div className="space-y-1.5">
             <p className="text-[11px] font-semibold text-slate-500">
-              {ex.participant_count ?? 0} katılımcı • {ex.duration_minutes ?? 40}{' '}
-              dk
+              {ex.participant_count ?? 0} katılımcı
+              {odev ? '' : ` • ${ex.duration_minutes ?? 40} dk`}
             </p>
             {scheduleLabel && (
               <div className="inline-flex items-center px-2 py-0.5 rounded-md bg-indigo-50 border border-indigo-100 text-[10px] font-bold text-indigo-800">
@@ -527,8 +539,14 @@ export const StudentLobby: React.FC<StudentLobbyProps> = ({
           {attempt ? (
             <>
               <span className="block text-[10px] font-bold text-emerald-700 text-center">
-                ✓ Tamamlandı (
-                {attempt.participation_type === 'GUEST' ? 'Gölge' : 'Resmi'})
+                {odev && !isArchived ? (
+                  '✓ Teslim ettin. Karnen son teslimden sonra açılır.'
+                ) : (
+                  <>
+                    ✓ Tamamlandı (
+                    {attempt.participation_type === 'GUEST' ? 'Gölge' : 'Resmi'})
+                  </>
+                )}
               </span>
               <button
                 type="button"
@@ -536,6 +554,29 @@ export const StudentLobby: React.FC<StudentLobbyProps> = ({
                 className="w-full py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer transition-colors"
               >
                 Karneni Gör →
+              </button>
+            </>
+          ) : access.allowed && odev && sched.msUntilEnd !== null ? (
+            <>
+              <span
+                className={`block text-[11px] font-bold text-center ${
+                  yarim === null ? 'text-violet-800' : 'text-amber-800'
+                }`}
+              >
+                {yarim === null
+                  ? `${kalanSure(sched.msUntilEnd)} kaldı`
+                  : yarim.soru === null
+                    ? `Yarım kaldı: ${yarim.cevap} soru cevapladın`
+                    : yarim.cevap >= yarim.soru
+                      ? 'Hepsini cevapladın, teslim etmen kaldı.'
+                      : `Yarım kaldı: ${yarim.cevap} / ${yarim.soru} soru`}
+              </span>
+              <button
+                type="button"
+                onClick={() => onStartExam(ex, access.participationType)}
+                className="w-full py-2 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-extrabold cursor-pointer transition-colors"
+              >
+                {yarim === null ? 'Ödevi Aç →' : 'Ödeve Devam Et →'}
               </button>
             </>
           ) : access.allowed ? (
@@ -565,6 +606,10 @@ export const StudentLobby: React.FC<StudentLobbyProps> = ({
                   : 'Gölge Olarak Çöz →'}
               </button>
             </>
+          ) : access.upcoming && odev && ex.starts_at ? (
+            <p className="text-[11px] font-bold text-amber-900 text-center py-1">
+              Açılış: {gunVeSaat(ex.starts_at)}
+            </p>
           ) : access.upcoming ? (
             <>
               <span className="block font-mono text-[11px] font-black text-amber-900 text-center">
@@ -581,6 +626,7 @@ export const StudentLobby: React.FC<StudentLobbyProps> = ({
           ) : (
             <p className="text-[11px] font-semibold text-rose-600 text-center py-1">
               {access.reason}
+              {yarim && yarim.cevap > 0 ? ' Cevapların teslim edilmedi.' : ''}
             </p>
           )}
         </div>
@@ -601,7 +647,9 @@ export const StudentLobby: React.FC<StudentLobbyProps> = ({
           </h1>
           <p className="text-xs text-slate-300">
             {ONLY_ASSIGNED_EXAMS
-              ? 'Öğretmeninin sınıfına atadığı sınavları buradan çözebilirsin.'
+              ? assignedExams.some(odevMi)
+                ? 'Öğretmeninin verdiği sınavları ve ödevleri buradan çözebilirsin.'
+                : 'Öğretmeninin sınıfına atadığı sınavları buradan çözebilirsin.'
               : 'Atanan sınavlarını çöz, seviyene uygun canlı ve popüler arşiv denemelerinde gölge sıralamanı ölç.'}
           </p>
         </div>
@@ -677,7 +725,10 @@ export const StudentLobby: React.FC<StudentLobbyProps> = ({
               1
             </span>
             <h2 className="text-base sm:text-lg font-extrabold text-slate-900">
-              Bana Atanan Sınavlar ({assignedExams.length})
+              {assignedExams.some(odevMi)
+                ? 'Sınavlarım ve Ödevlerim'
+                : 'Bana Atanan Sınavlar'}{' '}
+              ({assignedExams.length})
             </h2>
             {enrolledClasses.map((room) => (
               <span

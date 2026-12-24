@@ -62,6 +62,16 @@ export interface SinavMesajBilgisi {
   siniflar: { ad: string; kod: string }[];
 }
 
+/** Mesajın sonunda, sınıfa katılmamış öğrenciler için kod satırları */
+export function sinifKodlari(siniflar: { ad: string; kod: string }[]): string[] {
+  if (siniflar.length === 0) return [];
+  return [
+    '',
+    'Sınıfa henüz katılmadıysanız sınıf kodunuz:',
+    ...siniflar.map((c) => `• ${c.ad}: *${c.kod}*`),
+  ];
+}
+
 export type SinavMesajTuru = 'BILDIRIM' | 'HATIRLATMA' | 'BASLADI';
 
 export function sinavMesajTuru(
@@ -128,10 +138,6 @@ export function sinavMesaji(
     }
   }
 
-  if (s.siniflar.length > 0) {
-    satirlar.push('', 'Sınıfa henüz katılmadıysanız sınıf kodunuz:');
-    for (const c of s.siniflar) satirlar.push(`• ${c.ad}: *${c.kod}*`);
-  }
-  satirlar.push('', 'Hepinize başarılar! 🌟');
+  satirlar.push(...sinifKodlari(s.siniflar), '', 'Hepinize başarılar! 🌟');
   return { tur, metin: satirlar.join('\n') };
 }

@@ -46,6 +46,7 @@ import {
   getExamScheduleState,
   toDatetimeLocalValue,
 } from '../utils/examSchedule';
+import { gunVeSaat, odevMi } from '../utils/odev';
 import { cokKurumlu, siniflariKurumlaraAyir } from '../utils/sinifBolumleri';
 import { sinifDavetMesaji } from '../utils/sinifDaveti';
 import { AnketEkrani } from './AnketEkrani';
@@ -156,6 +157,7 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
 
   // Sınav Ayarları Modalı (Durum, Misafir, Çoklu Sınıf Atama, Zamanlı Pencere)
   const [settingsExam, setSettingsExam] = useState<Exam | null>(null);
+  const ayarOdev = settingsExam !== null && odevMi(settingsExam);
   const [draftTitle, setDraftTitle] = useState<string>('');
   const [draftStatus, setDraftStatus] = useState<ExamStatus>('PUBLISHED');
   const [draftAllowGuests, setDraftAllowGuests] = useState<boolean>(true);
@@ -555,14 +557,27 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
 
     const ad = draftTitle.trim();
     if (!ad) {
-      setAyarHatasi('Sınavın adını yaz.');
+      setAyarHatasi(ayarOdev ? 'Ödevin adını yaz.' : 'Sınavın adını yaz.');
       return;
     }
 
     const startsIso = fromDatetimeLocalValue(draftStartsAt);
     const endsIso = fromDatetimeLocalValue(draftEndsAt);
+    // Son teslimi olmayan ödevin cevapları ilk teslimde açılırdı
+    if (ayarOdev && !endsIso) {
+      setAyarHatasi('Son teslim gününü ve saatini gir.');
+      return;
+    }
+    if (ayarOdev && draftClassIds.length === 0) {
+      setAyarHatasi('Ödevi vereceğin en az bir sınıf seç.');
+      return;
+    }
     if (startsIso && endsIso && new Date(endsIso) <= new Date(startsIso)) {
-      setAyarHatasi('Bitiş saati başlangıç saatinden sonra olmalıdır.');
+      setAyarHatasi(
+        ayarOdev
+          ? 'Son teslim, açılıştan sonra olmalı.'
+          : 'Bitiş saati başlangıç saatinden sonra olmalıdır.'
+      );
       return;
     }
 
@@ -600,7 +615,7 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
       setSettingsExam(null);
       setFeedback({
         type: 'ok',
-        text: `"${ad}" sınav ayarları güncellendi.`,
+        text: `"${ad}" ${ayarOdev ? 'ödev' : 'sınav'} ayarları güncellendi.`,
       });
       await onExamsChanged();
     } catch (err) {
@@ -721,12 +736,18 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
     }
   };
 
-  const handleExamCreated = async (examId: string, questionCount: number) => {
+  const handleExamCreated = async (
+    examId: string,
+    questionCount: number,
+    odev: boolean
+  ) => {
     setShowCreator(false);
     setActiveTab('EXAMS');
     setFeedback({
       type: 'ok',
-      text: `Yeni sınav (${questionCount} soru) yayınlandı, sınav kodu hazır.`,
+      text: odev
+        ? `Yeni ödev (${questionCount} soru) yayınlandı. Kimlerin yaptığını kartındaki “Yapanlar” düğmesinden görebilirsin.`
+        : `Yeni sınav (${questionCount} soru) yayınlandı, sınav kodu hazır.`,
     });
     await onExamsChanged(examId);
     setMesajSinavId(examId);
@@ -962,11 +983,12 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
                 : [];
               const canManage = canManageExam(ex);
               const status = (ex.status ?? 'PUBLISHED').toUpperCase();
-              const scheduleLabel = formatScheduleWindow(
-                ex.starts_at,
-                ex.ends_at
-              );
               const scheduleState = getExamScheduleState(ex);
+              const odev = odevMi(ex);
+              const scheduleLabel =
+                odev && ex.ends_at && scheduleState.phase !== 'UPCOMING'
+                  ? `Son teslim: ${gunVeSaat(ex.ends_at)}`
+                  : formatScheduleWindow(ex.starts_at, ex.ends_at);
               const officialCount = ex.official_count ?? 0;
               const guestCount = ex.guest_count ?? 0;
               const totalCount = officialCount + guestCount;
@@ -1046,7 +1068,11 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
                         {canManage && (
                           <button
                             type="button"
-                            title="Sınav ayarları (Ad, sınıf, saat, durum)"
+                            title={
+                              odev
+                                ? 'Ödev ayarları (Ad, sınıf, son teslim, durum)'
+                                : 'Sınav ayarları (Ad, sınıf, saat, durum)'
+                            }
                             onClick={() => openSettingsModal(ex)}
                             className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 hover:text-slate-900 text-[11px] font-bold cursor-pointer transition-colors"
                           >
@@ -1075,6 +1101,11 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
 
                     {/* ŞUBE VE SAAT ROZETLERİ */}
                     <div className="flex flex-wrap items-center gap-1.5">
+                      {odev && (
+                        <span className="px-2 py-0.5 rounded-md bg-violet-600 text-white text-[10px] font-extrabold">
+                          Ödev
+                        </span>
+                      )}
                       {atananKurumlar.length > 0 && (
                         <p className="w-full text-[11px] font-bold text-slate-600">
                           {atananKurumlar.length > 2
@@ -1147,14 +1178,16 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
                         type="button"
                         onClick={() => setAttendanceExam(ex)}
                         className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-bold cursor-pointer transition-colors ${
-                          scheduleState.phase === 'UPCOMING'
+                          scheduleState.phase === 'UPCOMING' && !odev
                             ? 'bg-emerald-50 hover:bg-emerald-100 border-emerald-300 text-emerald-900'
                             : 'bg-white hover:bg-amber-50 border-slate-200 text-slate-700'
                         }`}
                       >
-                        {scheduleState.phase === 'UPCOMING'
-                          ? 'Bekleme'
-                          : 'Yoklama'}
+                        {odev
+                          ? 'Yapanlar'
+                          : scheduleState.phase === 'UPCOMING'
+                            ? 'Bekleme'
+                            : 'Yoklama'}
                       </button>
                     )}
 
@@ -1805,7 +1838,7 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
             <div className="bg-slate-900 text-white px-5 py-4 flex items-center justify-between gap-3">
               <div className="min-w-0">
                 <span className="text-[10px] font-bold uppercase tracking-widest text-indigo-300 block">
-                  Sınav Ayarları{' '}
+                  {ayarOdev ? 'Ödev' : 'Sınav'} Ayarları{' '}
                   {settingsExam.exam_code ? `• ${settingsExam.exam_code}` : ''}
                 </span>
                 <h2 className="text-base font-extrabold truncate mt-0.5">
@@ -1828,7 +1861,7 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
                   htmlFor="ayar-sinav-adi"
                   className="block text-[11px] font-bold text-slate-600 uppercase mb-1"
                 >
-                  Sınav Adı
+                  {ayarOdev ? 'Ödev' : 'Sınav'} Adı
                 </label>
                 {/* Ad tek satırdır; telefonda sonu (çoğunlukla tarihi)
                     kesilmesin diye alan iki satır yüksekliğinde */}
@@ -1844,12 +1877,14 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
                   className="block w-full resize-none rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-bold leading-snug text-slate-900 focus:border-indigo-500 focus:outline-none"
                 />
                 <p className="mt-1 text-[11px] text-slate-500">
-                  Öğrenciler sınavı bu adla görür.
+                  Öğrenciler {ayarOdev ? 'ödevi' : 'sınavı'} bu adla görür.
                 </p>
               </div>
 
-              {/* DURUM VE MİSAFİR */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {/* DURUM VE MİSAFİR (ödev yalnızca sınıfa verilir) */}
+              <div
+                className={`grid grid-cols-1 gap-3 ${ayarOdev ? '' : 'sm:grid-cols-2'}`}
+              >
                 <div>
                   <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
                     Yayın Durumu
@@ -1867,24 +1902,26 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
                   </select>
                 </div>
 
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
-                    Misafir (Gölge) Katılım
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => setDraftAllowGuests((v) => !v)}
-                    className={`w-full rounded-xl border px-3 py-2 text-xs font-bold cursor-pointer transition-colors ${
-                      draftAllowGuests
-                        ? 'bg-fuchsia-50 border-fuchsia-300 text-fuchsia-800'
-                        : 'bg-slate-100 border-slate-300 text-slate-600'
-                    }`}
-                  >
-                    {draftAllowGuests
-                      ? '✓ Misafir Katılıma Açık'
-                      : '✕ Misafir Katılım Kapalı'}
-                  </button>
-                </div>
+                {!ayarOdev && (
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
+                      Misafir (Gölge) Katılım
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setDraftAllowGuests((v) => !v)}
+                      className={`w-full rounded-xl border px-3 py-2 text-xs font-bold cursor-pointer transition-colors ${
+                        draftAllowGuests
+                          ? 'bg-fuchsia-50 border-fuchsia-300 text-fuchsia-800'
+                          : 'bg-slate-100 border-slate-300 text-slate-600'
+                      }`}
+                    >
+                      {draftAllowGuests
+                        ? '✓ Misafir Katılıma Açık'
+                        : '✕ Misafir Katılım Kapalı'}
+                    </button>
+                  </div>
+                )}
               </div>
 
               {/* ÇOKLU SINIF ATAMASI */}
@@ -1894,7 +1931,9 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
                     Atanan Sınıflar
                   </span>
                   <span className="text-[10px] text-slate-500 font-semibold">
-                    Seçilmezse Türkiye Geneli olur
+                    {ayarOdev
+                      ? 'En az bir sınıf seç'
+                      : 'Seçilmezse Türkiye Geneli olur'}
                   </span>
                 </div>
 
@@ -1940,39 +1979,41 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
               <div className="p-4 rounded-xl bg-indigo-50/60 border border-indigo-200 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs font-extrabold text-indigo-950">
-                    Zamanlı Sınav Penceresi
+                    {ayarOdev ? 'Ödevin Zamanı' : 'Zamanlı Sınav Penceresi'}
                   </span>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const p = getTonightPreset();
-                        setDraftStartsAt(p.start);
-                        setDraftEndsAt(p.end);
-                      }}
-                      className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-bold cursor-pointer"
-                    >
-                      ⚡ Bu Akşam 20:00–20:40
-                    </button>
-                    {(draftStartsAt || draftEndsAt) && (
+                  {!ayarOdev && (
+                    <div className="flex items-center gap-1.5">
                       <button
                         type="button"
                         onClick={() => {
-                          setDraftStartsAt('');
-                          setDraftEndsAt('');
+                          const p = getTonightPreset();
+                          setDraftStartsAt(p.start);
+                          setDraftEndsAt(p.end);
                         }}
-                        className="px-2 py-1 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-700 text-[10px] font-bold cursor-pointer"
+                        className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-bold cursor-pointer"
                       >
-                        Temizle
+                        ⚡ Bu Akşam 20:00–20:40
                       </button>
-                    )}
-                  </div>
+                      {(draftStartsAt || draftEndsAt) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDraftStartsAt('');
+                            setDraftEndsAt('');
+                          }}
+                          className="px-2 py-1 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-700 text-[10px] font-bold cursor-pointer"
+                        >
+                          Temizle
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <div>
                     <label className="block text-[10px] font-bold text-slate-600 uppercase mb-1">
-                      Başlangıç
+                      {ayarOdev ? 'Açılış' : 'Başlangıç'}
                     </label>
                     <input
                       type="datetime-local"
@@ -1983,7 +2024,7 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
                   </div>
                   <div>
                     <label className="block text-[10px] font-bold text-slate-600 uppercase mb-1">
-                      Bitiş (Otomatik Kapanış)
+                      {ayarOdev ? 'Son Teslim' : 'Bitiş (Otomatik Kapanış)'}
                     </label>
                     <input
                       type="datetime-local"
@@ -1993,6 +2034,12 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
                     />
                   </div>
                 </div>
+                {ayarOdev && (
+                  <p className="text-[11px] font-semibold text-indigo-950 leading-relaxed">
+                    Son teslimi uzatırsan, ödevi bitirmeyenler kaldığı yerden
+                    devam edebilir.
+                  </p>
+                )}
               </div>
             </div>
 

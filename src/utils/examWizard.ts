@@ -44,6 +44,12 @@ export interface ExamWizardDraft {
   scheduled: boolean;
   startsAt: string;
   endsAt: string;
+  /** Ödev: sınav yerine, son teslime kadar açık kalır (bkz. utils/odev.ts) */
+  odev: boolean;
+  /** Ödev yayınlanınca açılır; false ise odevAcilis geçerlidir */
+  odevHemen: boolean;
+  odevAcilis: string;
+  odevTeslim: string;
   access: WizardAccess;
   classIds: string[];
   title: string;
@@ -143,6 +149,10 @@ export function createWizardDraft(): ExamWizardDraft {
     scheduled: true,
     startsAt: '',
     endsAt: '',
+    odev: false,
+    odevHemen: true,
+    odevAcilis: '',
+    odevTeslim: '',
     access: 'CLASSES',
     classIds: [],
     title: '',
@@ -172,11 +182,26 @@ export function selectionKey(
 }
 
 export function suggestExamTitle(draft: ExamWizardDraft): string {
-  const date = draft.scheduled && draft.startsAt ? new Date(draft.startsAt) : new Date();
+  // Ödevin adında son teslim günü yazar
+  const gun = draft.odev
+    ? draft.odevTeslim
+    : draft.scheduled
+      ? draft.startsAt
+      : '';
+  const date = gun ? new Date(gun) : new Date();
   const dateLabel = date.toLocaleDateString('tr-TR', {
     day: 'numeric',
     month: 'long',
   });
+  if (draft.odev) {
+    const ders =
+      draft.mode === 'SINGLE_SUBJECT'
+        ? `${draft.singleSubject} `
+        : draft.mode === 'LGS' && draft.grade === 8
+          ? 'LGS '
+          : '';
+    return `${draft.grade}. Sınıf ${ders}Ödevi – ${dateLabel}`;
+  }
   const kind =
     draft.mode === 'SINGLE_SUBJECT'
       ? `${draft.singleSubject} Taraması`

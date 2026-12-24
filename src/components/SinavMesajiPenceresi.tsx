@@ -2,6 +2,12 @@ import React, { useEffect, useState } from 'react';
 import { serverNow } from '../lib/serverClock';
 import { sinavDuyuruBilgisi } from '../services/examService';
 import type { Exam } from '../types/exam';
+import { odevMi } from '../utils/odev';
+import {
+  odevMesaji,
+  odevMesajTuru,
+  type OdevMesajTuru,
+} from '../utils/odevDuyurusu';
 import {
   sinavMesaji,
   sinavMesajTuru,
@@ -31,6 +37,19 @@ const BASLIKLAR: Record<SinavMesajTuru, { ad: string; aciklama: string }> = {
   },
 };
 
+const ODEV_BASLIKLARI: Record<OdevMesajTuru, { ad: string; aciklama: string }> = {
+  BILDIRIM: {
+    ad: 'Ödev mesajı',
+    aciklama:
+      'Sınıfınızın WhatsApp grubunda paylaşabilirsiniz. Son teslim yaklaşınca burada hatırlatma mesajı çıkar.',
+  },
+  HATIRLATMA: {
+    ad: 'Ödev hatırlatması',
+    aciklama:
+      'Son teslim yaklaştı. Grupta paylaşıp henüz yapmayanları çağırabilirsiniz.',
+  },
+};
+
 /** Sınavın durumuna göre (bildirim, hatırlatma, başladı) WhatsApp mesajı */
 export const SinavMesajiPenceresi: React.FC<SinavMesajiPenceresiProps> = (
   props
@@ -43,39 +62,47 @@ export const SinavMesajiPenceresi: React.FC<SinavMesajiPenceresiProps> = (
     siniflar: props.siniflar,
     simdi: serverNow(),
   }));
-  const tur = sinavMesajTuru(sinav.starts_at ?? null, simdi);
+  const acilisIso = sinav.starts_at ?? null;
+  const teslimIso = odevMi(sinav) ? (sinav.ends_at ?? null) : null;
+  const { ad, aciklama } = teslimIso
+    ? ODEV_BASLIKLARI[odevMesajTuru(acilisIso, teslimIso, simdi)]
+    : BASLIKLAR[sinavMesajTuru(acilisIso, simdi)];
   const [metin, setMetin] = useState<string | null>(null);
 
   useEffect(() => {
     let iptal = false;
     const hazirla = (bilgi?: { soruSayisi: number; konular: string }) => {
       if (iptal) return;
-      setMetin(
-        sinavMesaji(
-          {
-            baslik: sinav.title,
-            baslangicIso: sinav.starts_at ?? null,
-            bitisIso: sinav.ends_at,
-            sureDakika: sinav.duration_minutes,
-            soruSayisi: bilgi?.soruSayisi,
-            konular: bilgi?.konular,
-            siniflar,
-          },
-          simdi
-        ).metin
-      );
+      const ortak = {
+        baslik: sinav.title,
+        soruSayisi: bilgi?.soruSayisi,
+        konular: bilgi?.konular,
+        siniflar,
+      };
+      const { metin: hazir } = teslimIso
+        ? odevMesaji({ ...ortak, acilisIso, teslimIso }, simdi)
+        : sinavMesaji(
+            {
+              ...ortak,
+              baslangicIso: acilisIso,
+              bitisIso: sinav.ends_at,
+              sureDakika: sinav.duration_minutes,
+            },
+            simdi
+          );
+      setMetin(hazir);
     };
     // Soru bilgisi okunamazsa mesaj onsuz hazırlanır
     sinavDuyuruBilgisi(sinav.id).then(hazirla, () => hazirla());
     return () => {
       iptal = true;
     };
-  }, [sinav, siniflar, simdi]);
+  }, [sinav, siniflar, simdi, acilisIso, teslimIso]);
 
   return (
     <MesajPenceresi
-      baslik={BASLIKLAR[tur].ad}
-      aciklama={BASLIKLAR[tur].aciklama}
+      baslik={ad}
+      aciklama={aciklama}
       metin={metin}
       onKapat={onKapat}
     />
