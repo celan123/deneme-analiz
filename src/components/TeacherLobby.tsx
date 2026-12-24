@@ -245,11 +245,12 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
 
   const handleOneriBitti = async (examId: string | null) => {
     const biten = acikOneriId;
+    const odev = Boolean(acikOneri?.son_teslim);
     setAcikOneriId(null);
     if (!examId) return; // önizleme: öneri listede kalır
     setOneriler((onceki) => onceki.filter((o) => o.id !== biten));
     setActiveTab('EXAMS');
-    setFeedback({ type: 'ok', text: 'Sınavınız yayınlandı.' });
+    setFeedback({ type: 'ok', text: odev ? 'Ödeviniz yayınlandı.' : 'Sınavınız yayınlandı.' });
     await onExamsChanged(examId);
   };
 

@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { OneriYayini, SinavOnerisi } from '../services/sinavOnerisiService';
 import type { SinifKurumu } from '../types/classroom';
 import type { PoolQuestion } from '../types/exam';
+import { gunVeSaat, onerilenTeslim, sinavSozleri } from '../utils/odev';
+import { odevMesaji } from '../utils/odevDuyurusu';
 import { cokKurumlu, sinifAdlari } from '../utils/sinifBolumleri';
 import {
   onerilenBaslangic,
@@ -44,6 +46,16 @@ const ADIMLAR: { id: Adim; ad: string }[] = [
   { id: 'ZAMAN', ad: 'Tarih ve sınıf' },
 ];
 
+/** Ödev, sunucunun kuralıyla en az bir saat açık kalır */
+const EN_KISA_ODEV_MS = 60 * 60_000;
+
+/** Önerilen son teslim; geçtiyse ya da çok yaklaştıysa yeni bir akşam */
+function ilkTeslim(sonTeslim: string, simdiMs: number): string {
+  return new Date(sonTeslim).getTime() - simdiMs >= EN_KISA_ODEV_MS
+    ? trYerelDeger(sonTeslim)
+    : onerilenTeslim(simdiMs);
+}
+
 const hataMetni = (err: unknown, yedek: string) =>
   (err as { message?: string } | null)?.message || yedek;
 
@@ -69,6 +81,7 @@ function uygunYedek(
 /**
  * Öğretmene hazır sınav: çiçekli teşekkür ve geçen sınavın özeti → sorular
  * (beğenilmeyen yedekle değişir) → tarih ve sınıf → yayın ve WhatsApp mesajı.
+ * Önerinin son teslimi varsa sınav yerine ödev yayınlanır.
  */
 export const SinavOnerisiEkrani: React.FC<SinavOnerisiEkraniProps> = ({
   oneri,
@@ -81,13 +94,18 @@ export const SinavOnerisiEkrani: React.FC<SinavOnerisiEkraniProps> = ({
   onBitti,
 }) => {
   const { mesaj } = oneri;
+  const odev = oneri.son_teslim !== null;
+  const soz = sinavSozleri(odev);
   const [adim, setAdim] = useState<Adim>('MESAJ');
   const [sorular, setSorular] = useState<Map<string, PoolQuestion> | null>(null);
   const [secili, setSecili] = useState<string[]>(oneri.soru_idleri);
   const [index, setIndex] = useState<number>(0);
   const [cozumAcik, setCozumAcik] = useState<boolean>(false);
-  const [baslangic, setBaslangic] = useState<string>(() =>
-    onerilenBaslangic(simdi())
+  /** Sınavda başlangıç, ödevde son teslim */
+  const [zaman, setZaman] = useState<string>(() =>
+    oneri.son_teslim
+      ? ilkTeslim(oneri.son_teslim, simdi())
+      : onerilenBaslangic(simdi())
   );
   const [sure, setSure] = useState<string>(String(oneri.sure_dakika));
   const [sinifIdleri, setSinifIdleri] = useState<string[]>(oneri.sinif_idleri);
@@ -156,20 +174,30 @@ export const SinavOnerisiEkrani: React.FC<SinavOnerisiEkraniProps> = ({
     if (id) sorudaDegistir(id);
   };
 
-  const baslangicIso = trYerelDegerdenIso(baslangic);
+  const zamanIso = trYerelDegerdenIso(zaman);
   const sureSayi = Number(sure);
-  const tamBaslik = baslangicIso
-    ? `${oneri.baslik} – ${trGunAy(baslangicIso)}`
+  const tamBaslik = zamanIso
+    ? `${oneri.baslik} – ${trGunAy(zamanIso)}`
     : oneri.baslik;
   const seciliSiniflar = siniflar.filter((c) => sinifIdleri.includes(c.id));
   const cokKurum = cokKurumlu(siniflar);
 
   const yayinlaVeBitir = async () => {
-    if (!baslangicIso) return setHata('Lütfen sınavın tarihini ve saatini girin.');
-    if (new Date(baslangicIso).getTime() <= simdi()) {
+    if (!zamanIso) {
+      return setHata(
+        odev
+          ? 'Lütfen son teslim gününü ve saatini girin.'
+          : 'Lütfen sınavın tarihini ve saatini girin.'
+      );
+    }
+    const kalanMs = new Date(zamanIso).getTime() - simdi();
+    if (odev && kalanMs < EN_KISA_ODEV_MS) {
+      return setHata('Ödev en az 1 saat açık kalmalı. Lütfen daha ileri bir saat seçin.');
+    }
+    if (kalanMs <= 0) {
       return setHata('Başlangıç saati geçmiş. Lütfen ileri bir saat seçin.');
     }
-    if (!Number.isInteger(sureSayi) || sureSayi < 10 || sureSayi > 240) {
+    if (!odev && (!Number.isInteger(sureSayi) || sureSayi < 10 || sureSayi > 240)) {
       return setHata('Süre 10 ile 240 dakika arasında olmalı.');
     }
     if (seciliSiniflar.length === 0) {
@@ -185,31 +213,37 @@ export const SinavOnerisiEkrani: React.FC<SinavOnerisiEkraniProps> = ({
             oneriId: oneri.id,
             soruIdleri: secili,
             sinifIdleri: seciliSiniflar.map((c) => c.id),
-            baslangicIso,
-            sureDakika: sureSayi,
             baslik: tamBaslik,
+            zaman: odev
+              ? { sonTeslimIso: zamanIso }
+              : { baslangicIso: zamanIso, sureDakika: sureSayi },
           })
         );
       }
+      const ortak = {
+        baslik: tamBaslik,
+        soruSayisi: secili.length,
+        konular: oneri.konular,
+        siniflar: seciliSiniflar.map((c) => ({
+          ad: c.name,
+          kod: c.invite_code,
+        })),
+      };
       setDuyuru(
-        sinavMesaji(
-          {
-            baslik: tamBaslik,
-            baslangicIso,
-            sureDakika: sureSayi,
-            soruSayisi: secili.length,
-            konular: oneri.konular,
-            siniflar: seciliSiniflar.map((c) => ({
-              ad: c.name,
-              kod: c.invite_code,
-            })),
-          },
-          simdi()
+        (odev
+          ? odevMesaji(
+              { ...ortak, acilisIso: null, teslimIso: zamanIso },
+              simdi()
+            )
+          : sinavMesaji(
+              { ...ortak, baslangicIso: zamanIso, sureDakika: sureSayi },
+              simdi()
+            )
         ).metin
       );
       git('BITTI');
     } catch (err) {
-      setHata(hataMetni(err, 'Sınav yayınlanamadı. Yeniden deneyin.'));
+      setHata(hataMetni(err, `${soz.Ad} yayınlanamadı. Yeniden deneyin.`));
     } finally {
       setMesgul(false);
     }
@@ -235,14 +269,14 @@ export const SinavOnerisiEkrani: React.FC<SinavOnerisiEkraniProps> = ({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Size hazırlanan sınav"
+      aria-label={`Size hazırlanan ${soz.ad}`}
       className="fixed inset-0 z-50 m-0! bg-slate-900/60 flex items-stretch sm:items-center justify-center sm:p-5"
     >
       <div className="w-full max-w-2xl sm:max-h-[92vh] bg-white sm:rounded-3xl shadow-2xl flex flex-col overflow-hidden">
         {oneri.onizleme && (
           <p className="px-5 py-2 bg-amber-100 text-amber-950 text-xs font-bold text-center">
             Önizleme ({mesaj.hitap ?? 'öğretmen'} için hazırlandı). Burada
-            onaylasanız da sınav açılmaz.
+            onaylasanız da {soz.ad} açılmaz.
           </p>
         )}
 
@@ -250,7 +284,7 @@ export const SinavOnerisiEkrani: React.FC<SinavOnerisiEkraniProps> = ({
         <div className="px-5 py-3 border-b border-slate-100 flex items-center justify-between gap-3">
           {adim === 'BITTI' ? (
             <span className="text-xs font-bold text-emerald-700">
-              ✓ Sınavınız hazır
+              ✓ {odev ? 'Ödeviniz' : 'Sınavınız'} hazır
             </span>
           ) : (
             <ol className="flex items-center gap-1.5 sm:gap-3 text-[11px] sm:text-xs font-bold">
@@ -337,7 +371,7 @@ export const SinavOnerisiEkrani: React.FC<SinavOnerisiEkraniProps> = ({
 
               <section className="rounded-2xl bg-indigo-50 border border-indigo-100 p-4 space-y-1">
                 <h3 className="text-sm font-extrabold text-indigo-950">
-                  Yeni sınavınız hazır: {oneri.baslik}
+                  Yeni {odev ? 'ödeviniz' : 'sınavınız'} hazır: {oneri.baslik}
                 </h3>
                 <p className="text-sm text-indigo-950/80 leading-relaxed">
                   {mesaj.yeniSinav ??
@@ -460,45 +494,49 @@ export const SinavOnerisiEkrani: React.FC<SinavOnerisiEkraniProps> = ({
             <div className="space-y-5">
               <div>
                 <h2 className="text-lg font-black text-slate-900">
-                  Sınav ne zaman olsun?
+                  {odev ? 'Son teslim ne zaman olsun?' : 'Sınav ne zaman olsun?'}
                 </h2>
                 <p className="text-sm text-slate-600 mt-1">
                   Önerimiz aşağıda; dilediğiniz gibi değiştirebilirsiniz.
+                  {odev &&
+                    ' Ödev, onayladığınız anda açılır. Öğrenci istediği saatte yapar, ara verirse aynı cihazdan kaldığı yerden sürdürür.'}
                 </p>
               </div>
 
               <div className="grid sm:grid-cols-3 gap-3">
                 <label className="sm:col-span-2 space-y-1">
                   <span className="block text-xs font-bold text-slate-600">
-                    Başlangıç
+                    {odev ? 'Son teslim' : 'Başlangıç'}
                   </span>
                   <input
                     type="datetime-local"
-                    value={baslangic}
+                    value={zaman}
                     min={trYerelDeger(simdi())}
-                    onChange={(e) => setBaslangic(e.target.value)}
+                    onChange={(e) => setZaman(e.target.value)}
                     className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-bold text-slate-900 focus:border-indigo-500 focus:outline-none"
                   />
                 </label>
-                <label className="space-y-1">
-                  <span className="block text-xs font-bold text-slate-600">
-                    Süre (dakika)
-                  </span>
-                  <input
-                    type="number"
-                    inputMode="numeric"
-                    min={10}
-                    max={240}
-                    value={sure}
-                    onChange={(e) => setSure(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-bold text-slate-900 focus:border-indigo-500 focus:outline-none"
-                  />
-                </label>
+                {!odev && (
+                  <label className="space-y-1">
+                    <span className="block text-xs font-bold text-slate-600">
+                      Süre (dakika)
+                    </span>
+                    <input
+                      type="number"
+                      inputMode="numeric"
+                      min={10}
+                      max={240}
+                      value={sure}
+                      onChange={(e) => setSure(e.target.value)}
+                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-bold text-slate-900 focus:border-indigo-500 focus:outline-none"
+                    />
+                  </label>
+                )}
               </div>
 
               <fieldset className="space-y-2">
                 <legend className="text-xs font-bold text-slate-600">
-                  Hangi sınıflar girsin?
+                  {odev ? 'Hangi sınıflara verilsin?' : 'Hangi sınıflar girsin?'}
                 </legend>
                 {siniflar.length === 0 ? (
                   <p className="text-sm text-slate-500">Sınıflar yükleniyor...</p>
@@ -544,12 +582,13 @@ export const SinavOnerisiEkrani: React.FC<SinavOnerisiEkraniProps> = ({
                 )}
               </fieldset>
 
-              {baslangicIso && (
+              {zamanIso && (
                 <section className="rounded-2xl bg-slate-50 border border-slate-200 p-4 text-sm text-slate-700 space-y-1">
                   <p className="font-extrabold text-slate-900">{tamBaslik}</p>
                   <p>
-                    {trGunAdi(baslangicIso)}, saat {trSaat(baslangicIso)} •{' '}
-                    {secili.length} soru • {sure || '?'} dakika
+                    {odev
+                      ? `Son teslim: ${gunVeSaat(zamanIso)} • ${secili.length} soru`
+                      : `${trGunAdi(zamanIso)}, saat ${trSaat(zamanIso)} • ${secili.length} soru • ${sure || '?'} dakika`}
                   </p>
                   <p>
                     {sinifAdlari(seciliSiniflar, cokKurum) || 'Sınıf seçilmedi'}
@@ -568,7 +607,7 @@ export const SinavOnerisiEkrani: React.FC<SinavOnerisiEkraniProps> = ({
                 <h2 className="text-lg font-black text-slate-900">
                   {oneri.onizleme
                     ? 'Önizleme tamam: öğretmen bunu görecek'
-                    : 'Sınavınız adınıza yayınlandı'}
+                    : `${odev ? 'Ödeviniz' : 'Sınavınız'} adınıza yayınlandı`}
                 </h2>
                 <p className="text-sm text-slate-600 mt-1">
                   Aşağıdaki mesajı kopyalayıp sınıfınızın WhatsApp grubunda
@@ -604,7 +643,7 @@ export const SinavOnerisiEkrani: React.FC<SinavOnerisiEkraniProps> = ({
                 onClick={() => git('SORULAR')}
                 className={`${anaDugme} w-full`}
               >
-                Yeni sınavın sorularına bak
+                Yeni {odev ? 'ödevin' : 'sınavın'} sorularına bak
               </button>
             )}
             {adim === 'SORULAR' && (
