@@ -1,11 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { sinifKodlari } from '../utils/sinavDuyurusu';
 import { WhatsappSimgesi } from './WhatsappSimgesi';
 
 interface SinifaKatilPenceresiProps {
   /** Kod geçersizse hata fırlatır; katılınca pencereyi lobi kapatır */
   onKatil: (kod: string) => Promise<void>;
-  onKapat: () => void;
   onSignOut: () => Promise<void>;
 }
 
@@ -33,24 +32,15 @@ const mesajSatiri = (satir: string) =>
 /**
  * Hiçbir sınıfta olmayan öğrencinin girişte gördüğü pencere: sınıf kodunu
  * sorar, kodunu bilmeyeni öğretmeninin gruba gönderdiği mesaja yönlendirir.
- * Kapatılabilir; öğrenci bir sınıfa katılana kadar her girişte yeniden çıkar.
+ * Sınıfa katılmadan geçilemez; yanlış hesapla giren çıkış yapabilir.
  */
 export const SinifaKatilPenceresi: React.FC<SinifaKatilPenceresiProps> = ({
   onKatil,
-  onKapat,
   onSignOut,
 }) => {
   const [kod, setKod] = useState<string>('');
   const [katiliyor, setKatiliyor] = useState<boolean>(false);
   const [hata, setHata] = useState<string | null>(null);
-
-  useEffect(() => {
-    const tus = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onKapat();
-    };
-    window.addEventListener('keydown', tus);
-    return () => window.removeEventListener('keydown', tus);
-  }, [onKapat]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -89,8 +79,8 @@ export const SinifaKatilPenceresi: React.FC<SinifaKatilPenceresiProps> = ({
             Sınıfına katıl
           </h2>
           <p className="text-sm text-slate-600 leading-relaxed">
-            Henüz bir sınıfta değilsin. Sınavların, öğretmeninin sınıfına
-            katılınca burada görünür.
+            Sınavlarını görebilmen için önce öğretmeninin sınıfına katılman
+            gerekiyor.
           </p>
         </div>
 
@@ -165,22 +155,15 @@ export const SinifaKatilPenceresi: React.FC<SinifaKatilPenceresiProps> = ({
 
         <div className="space-y-1 text-center">
           <p className="text-xs text-slate-500 leading-relaxed">
-            Daha önce sınıfa katıldıysan başka bir hesapla girmiş olabilirsin.{' '}
-            <button
-              type="button"
-              onClick={() => void onSignOut()}
-              className="font-bold text-indigo-700 underline cursor-pointer"
-            >
-              Çıkış yap
-            </button>
-            , o hesabınla gir.
+            Daha önce sınıfa katıldıysan başka bir hesapla girmiş olabilirsin.
+            Çıkış yapıp o hesabınla gir.
           </p>
           <button
             type="button"
-            onClick={onKapat}
+            onClick={() => void onSignOut()}
             className="w-full py-2 text-sm font-bold text-slate-500 hover:text-slate-800 underline cursor-pointer"
           >
-            Şimdi değil
+            Çıkış yap
           </button>
         </div>
       </div>

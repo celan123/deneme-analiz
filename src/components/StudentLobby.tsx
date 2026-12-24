@@ -89,8 +89,7 @@ export const StudentLobby: React.FC<StudentLobbyProps> = ({
   const [loadingMeta, setLoadingMeta] = useState<boolean>(true);
   // Liste gelmeden (ya da hata alınca) öğrenci sınıfsız sayılmaz
   const [siniflarGeldi, setSiniflarGeldi] = useState<boolean>(false);
-  const [katilPenceresiKapali, setKatilPenceresiKapali] =
-    useState<boolean>(false);
+  const [sinifaKatildi, setSinifaKatildi] = useState<boolean>(false);
 
   const [selectedGrade, setSelectedGrade] = useState<number | null>(
     profile?.grade ?? null
@@ -419,8 +418,19 @@ export const StudentLobby: React.FC<StudentLobbyProps> = ({
       type: 'ok',
       text: `"${classroomName}" sınıfına katıldın! Atanan sınavlar aşağıda listelendi.`,
     });
-    setKatilPenceresiKapali(true);
+    setSinifaKatildi(true);
     await loadStudentMeta();
+  };
+
+  // Pencere kapatılamaz: başka sekmede katılmış öğrenci "zaten kayıtlısın"
+  // uyarısında takılmasın diye hatadan sonra liste yeniden okunur
+  const penceredenKatil = async (kod: string) => {
+    try {
+      await sinifaKatil(kod);
+    } catch (err) {
+      void loadStudentMeta();
+      throw err;
+    }
   };
 
   const handleJoinClassroom = async (e: React.FormEvent) => {
@@ -656,10 +666,9 @@ export const StudentLobby: React.FC<StudentLobbyProps> = ({
       {profile?.role === 'student' &&
         siniflarGeldi &&
         enrolledClasses.length === 0 &&
-        !katilPenceresiKapali && (
+        !sinifaKatildi && (
           <SinifaKatilPenceresi
-            onKatil={sinifaKatil}
-            onKapat={() => setKatilPenceresiKapali(true)}
+            onKatil={penceredenKatil}
             onSignOut={onSignOut}
           />
         )}
