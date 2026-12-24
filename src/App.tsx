@@ -773,6 +773,7 @@ function App() {
           onStartExam={handleStudentStartExam}
           onViewCompletedReport={handleStudentViewReport}
           onProfileUpdated={refreshProfile}
+          onSignOut={signOut}
         />
       ) : viewMode === 'SAVED_REPORT' && dataset && savedStudent ? (
         <div>

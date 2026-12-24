@@ -28,6 +28,7 @@ import {
 } from '../utils/examSchedule';
 import { gunVeSaat, kalanSure, odevMi } from '../utils/odev';
 import { yarimKalan } from '../utils/sinavTaslagi';
+import { SinifaKatilPenceresi } from './SinifaKatilPenceresi';
 
 interface StudentLobbyProps {
   studentId: string;
@@ -36,6 +37,7 @@ interface StudentLobbyProps {
   onStartExam: (exam: Exam, participationType: ParticipationType) => void;
   onViewCompletedReport: (exam: Exam, attempt: StudentCompletedAttempt) => void;
   onProfileUpdated: () => Promise<void>;
+  onSignOut: () => Promise<void>;
 }
 
 type DiscoveryMode = 'LIVE' | 'ARCHIVE';
@@ -73,6 +75,7 @@ export const StudentLobby: React.FC<StudentLobbyProps> = ({
   onStartExam,
   onViewCompletedReport,
   onProfileUpdated,
+  onSignOut,
 }) => {
   const assignedStripRef = useRef<HTMLDivElement | null>(null);
   const discoveryStripRef = useRef<HTMLDivElement | null>(null);
@@ -84,6 +87,10 @@ export const StudentLobby: React.FC<StudentLobbyProps> = ({
     StudentCompletedAttempt[]
   >([]);
   const [loadingMeta, setLoadingMeta] = useState<boolean>(true);
+  // Liste gelmeden (ya da hata alınca) öğrenci sınıfsız sayılmaz
+  const [siniflarGeldi, setSiniflarGeldi] = useState<boolean>(false);
+  const [katilPenceresiKapali, setKatilPenceresiKapali] =
+    useState<boolean>(false);
 
   const [selectedGrade, setSelectedGrade] = useState<number | null>(
     profile?.grade ?? null
@@ -123,6 +130,7 @@ export const StudentLobby: React.FC<StudentLobbyProps> = ({
       ]);
       setEnrolledClasses(classesData);
       setCompletedAttempts(attemptsData);
+      setSiniflarGeldi(true);
     } catch {
       // Sessiz geç
     } finally {
@@ -404,6 +412,17 @@ export const StudentLobby: React.FC<StudentLobbyProps> = ({
     }
   };
 
+  const sinifaKatil = async (kod: string) => {
+    const { classroomName } = await joinClassroomByCode(kod);
+    setClassCode('');
+    setClassMsg({
+      type: 'ok',
+      text: `"${classroomName}" sınıfına katıldın! Atanan sınavlar aşağıda listelendi.`,
+    });
+    setKatilPenceresiKapali(true);
+    await loadStudentMeta();
+  };
+
   const handleJoinClassroom = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!classCode.trim()) return;
@@ -411,13 +430,7 @@ export const StudentLobby: React.FC<StudentLobbyProps> = ({
     setJoiningClass(true);
     setClassMsg(null);
     try {
-      const { classroomName } = await joinClassroomByCode(classCode);
-      setClassCode('');
-      setClassMsg({
-        type: 'ok',
-        text: `"${classroomName}" sınıfına katıldın! Atanan sınavlar aşağıda listelendi.`,
-      });
-      await loadStudentMeta();
+      await sinifaKatil(classCode);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Sınıfa katılınamadı.';
       setClassMsg({ type: 'err', text: msg });
@@ -639,6 +652,18 @@ export const StudentLobby: React.FC<StudentLobbyProps> = ({
 
   return (
     <div className="max-w-7xl mx-auto p-5 sm:p-6 space-y-6">
+      {/* Öğretmen "Öğrenci Gözüyle Gör" ile bakarken çıkmaz */}
+      {profile?.role === 'student' &&
+        siniflarGeldi &&
+        enrolledClasses.length === 0 &&
+        !katilPenceresiKapali && (
+          <SinifaKatilPenceresi
+            onKatil={sinifaKatil}
+            onKapat={() => setKatilPenceresiKapali(true)}
+            onSignOut={onSignOut}
+          />
+        )}
+
       {/* KOMPAKT ÜST KARŞILAMA VE SEVİYE SEÇİMİ */}
       <header className="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-white px-6 py-5 rounded-2xl shadow-lg border border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="space-y-1">
@@ -810,7 +835,7 @@ export const StudentLobby: React.FC<StudentLobbyProps> = ({
             {enrolledClasses.length > 0
               ? 'Kayıtlı olduğun sınıflara henüz yeni bir sınav atanmamış.'
               : ONLY_ASSIGNED_EXAMS
-                ? 'Henüz kayıtlı bir sınıfın yok. Öğretmeninin verdiği sınıf kodunu yukarıdaki kutuya yazıp Katıl düğmesine bas.'
+                ? 'Henüz kayıtlı bir sınıfın yok. Öğretmeninin sınıfın WhatsApp grubuna gönderdiği mesajdaki sınıf kodunu yukarıdaki kutuya yazıp Katıl düğmesine bas.'
                 : 'Henüz kayıtlı bir sınıfın yok. Öğretmeninin verdiği sınıf davet kodunu yukarıdan girebilir veya aşağıdaki sınavları çözebilirsin.'}
           </div>
         )}

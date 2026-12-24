@@ -350,6 +350,19 @@ export async function removeClassroomTeacher(
 }
 
 /**
+ * Öğrencinin yazdığını sınıf koduna çevirir: "5a kale", "5/A-KALE" ve
+ * "5akale" → "5A-KALE". Biçimi zaten doğru olan koda dokunmaz.
+ */
+function sinifKoduOku(yazilan: string): string {
+  const kod = toAsciiUpper(yazilan.trim()).replace(/\s+/g, '-');
+  if (/^[A-Z0-9]{1,2}-[A-Z]{4}\d{0,2}$/.test(kod)) return kod;
+  const duz = kod.replace(/[^A-Z0-9]/g, '');
+  return /^[A-Z0-9]{2}[A-Z]{4}\d{0,2}$/.test(duz)
+    ? `${duz.slice(0, 2)}-${duz.slice(2)}`
+    : kod;
+}
+
+/**
  * Öğrenci davet koduyla öğretmenin sınıfına katılır.
  */
 export async function joinClassroomByCode(
@@ -357,7 +370,7 @@ export async function joinClassroomByCode(
 ): Promise<{ classroomName: string }> {
   if (!supabase) throw new Error('Supabase bağlantısı hazır değil.');
 
-  const code = toAsciiUpper(rawCode.trim()).replace(/\s+/g, '-');
+  const code = sinifKoduOku(rawCode);
   if (!code) throw new Error('Lütfen geçerli bir davet kodu gir.');
 
   // Sınıf listesi öğrenciye kapalı; kodu sunucu denetler ve kaydı o ekler
