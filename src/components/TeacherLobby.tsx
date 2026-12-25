@@ -618,12 +618,19 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
       setAyarHatasi('Ödevi vereceğin en az bir sınıf seç.');
       return;
     }
-    // Sınıfsız sınavı hiçbir öğrenci göremez; taslak ve arşiv sınıfsız kalabilir
+    const eskiSiniflar = getAssignedClassIds(settingsExam);
+    // Sınıfsız sınavı hiçbir öğrenci göremez; taslak ve arşiv sınıfsız kalabilir.
+    // Sınıfı silinmiş, bitmiş sınavın adı da sınıf seçmeden düzeltilebilir.
+    const sinifsizBitmis =
+      eskiSiniflar.length === 0 &&
+      getExamScheduleState({ starts_at: startsIso, ends_at: endsIso }).phase ===
+        'ENDED';
     if (
       ONLY_ASSIGNED_EXAMS &&
       !ayarOdev &&
       draftStatus === 'PUBLISHED' &&
-      draftClassIds.length === 0
+      draftClassIds.length === 0 &&
+      !sinifsizBitmis
     ) {
       setAyarHatasi('Sınavı vereceğin en az bir sınıf seç.');
       return;
@@ -653,7 +660,6 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
     if (draftEndsAt !== toDatetimeLocalValue(settingsExam.ends_at)) {
       degisen.ends_at = endsIso;
     }
-    const eskiSiniflar = getAssignedClassIds(settingsExam);
     const siniflarDegisti =
       eskiSiniflar.length !== draftClassIds.length ||
       draftClassIds.some((id) => !eskiSiniflar.includes(id));
@@ -662,10 +668,16 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
     setAyarHatasi(null);
     setFeedback(null);
     try {
+      // Bağlantı arada koparsa sınav yayında ama sınıfsız kalmasın: yayına
+      // alırken önce sınıflar, yayından kaldırırken önce durum yazılır
+      const onceSiniflar = draftStatus === 'PUBLISHED';
+      if (siniflarDegisti && onceSiniflar) {
+        await setExamClassrooms(settingsExam.id, draftClassIds);
+      }
       if (Object.keys(degisen).length > 0) {
         await updateExamSettings(settingsExam.id, degisen);
       }
-      if (siniflarDegisti) {
+      if (siniflarDegisti && !onceSiniflar) {
         await setExamClassrooms(settingsExam.id, draftClassIds);
       }
       setSettingsExam(null);
@@ -2045,9 +2057,10 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
                   </label>
                   <select
                     value={draftStatus}
-                    onChange={(e) =>
-                      setDraftStatus(e.target.value as ExamStatus)
-                    }
+                    onChange={(e) => {
+                      setDraftStatus(e.target.value as ExamStatus);
+                      setAyarHatasi(null);
+                    }}
                     className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-800"
                   >
                     <option value="DRAFT">Taslak (Gizli)</option>

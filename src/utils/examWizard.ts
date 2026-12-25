@@ -233,9 +233,10 @@ export function loadWizardDraft(teacherId: string): ExamWizardDraft | null {
     }
     const draft = { ...createWizardDraft(), ...parsed };
     // "Herkese açık" seçiliyken yarım kalan taslak: önce sınıf seçilsin
+    // (ödevde sınıf zaten seçilmiştir)
     if (ONLY_ASSIGNED_EXAMS && draft.access === 'PUBLIC') {
       draft.access = 'CLASSES';
-      if (draft.step === 'NAME' || draft.step === 'REVIEW') {
+      if (!draft.odev && (draft.step === 'NAME' || draft.step === 'REVIEW')) {
         draft.step = 'ACCESS';
       }
     }
