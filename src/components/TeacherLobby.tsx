@@ -63,6 +63,7 @@ import {
   toDatetimeLocalValue,
 } from '../utils/examSchedule';
 import { gunVeSaat, odevMi } from '../utils/odev';
+import { ONLY_ASSIGNED_EXAMS } from '../utils/sinavErisimi';
 import { cokKurumlu, siniflariKurumlaraAyir } from '../utils/sinifBolumleri';
 import { sinifDavetMesaji } from '../utils/sinifDaveti';
 import { AnketEkrani } from './AnketEkrani';
@@ -589,6 +590,7 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
   };
 
   const toggleDraftClass = (classroomId: string) => {
+    setAyarHatasi(null);
     setDraftClassIds((prev) =>
       prev.includes(classroomId)
         ? prev.filter((id) => id !== classroomId)
@@ -614,6 +616,16 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
     }
     if (ayarOdev && draftClassIds.length === 0) {
       setAyarHatasi('Ödevi vereceğin en az bir sınıf seç.');
+      return;
+    }
+    // Sınıfsız sınavı hiçbir öğrenci göremez; taslak ve arşiv sınıfsız kalabilir
+    if (
+      ONLY_ASSIGNED_EXAMS &&
+      !ayarOdev &&
+      draftStatus === 'PUBLISHED' &&
+      draftClassIds.length === 0
+    ) {
+      setAyarHatasi('Sınavı vereceğin en az bir sınıf seç.');
       return;
     }
     if (startsIso && endsIso && new Date(endsIso) <= new Date(startsIso)) {
@@ -1237,7 +1249,9 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
                           onClick={() => openSettingsModal(ex)}
                           className="px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-amber-900 text-[10px] font-bold enabled:cursor-pointer enabled:hover:bg-amber-100"
                         >
-                          Türkiye Geneli
+                          {ONLY_ASSIGNED_EXAMS
+                            ? 'Sınıf seçilmedi'
+                            : 'Türkiye Geneli'}
                         </button>
                       ) : (
                         assignedIds.map((cid) => (
@@ -2071,7 +2085,7 @@ export const TeacherLobby: React.FC<TeacherLobbyProps> = ({
                     Atanan Sınıflar
                   </span>
                   <span className="text-[10px] text-slate-500 font-semibold">
-                    {ayarOdev
+                    {ayarOdev || ONLY_ASSIGNED_EXAMS
                       ? 'En az bir sınıf seç'
                       : 'Seçilmezse Türkiye Geneli olur'}
                   </span>

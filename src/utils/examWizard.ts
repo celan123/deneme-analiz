@@ -1,3 +1,5 @@
+import { ONLY_ASSIGNED_EXAMS } from './sinavErisimi';
+
 export const WIZARD_GRADES = [5, 6, 7, 8] as const;
 export const TOTAL_WEEKS = 36;
 
@@ -229,7 +231,15 @@ export function loadWizardDraft(teacherId: string): ExamWizardDraft | null {
     ) {
       return null;
     }
-    return { ...createWizardDraft(), ...parsed };
+    const draft = { ...createWizardDraft(), ...parsed };
+    // "Herkese açık" seçiliyken yarım kalan taslak: önce sınıf seçilsin
+    if (ONLY_ASSIGNED_EXAMS && draft.access === 'PUBLIC') {
+      draft.access = 'CLASSES';
+      if (draft.step === 'NAME' || draft.step === 'REVIEW') {
+        draft.step = 'ACCESS';
+      }
+    }
+    return draft;
   } catch {
     return null;
   }

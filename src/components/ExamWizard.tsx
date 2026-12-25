@@ -55,6 +55,7 @@ import {
   sinavSozleri,
   teslimSecenekleri,
 } from '../utils/odev';
+import { ONLY_ASSIGNED_EXAMS } from '../utils/sinavErisimi';
 import { cokKurumlu, sinifAdlari } from '../utils/sinifBolumleri';
 import { CurriculumTimelineSelector } from './CurriculumTimelineSelector';
 import { ExamWizardReview, type RejectionReport } from './ExamWizardReview';
@@ -448,7 +449,9 @@ export const ExamWizard: React.FC<ExamWizardProps> = ({
           (access !== 'PUBLIC' && selectedClassrooms.length === 0
             ? draft.odev
               ? 'Ödevi vereceğin en az bir sınıf seç.'
-              : 'En az bir sınıf seç ya da sınavı herkese aç.'
+              : ONLY_ASSIGNED_EXAMS
+                ? 'Sınavı vereceğin en az bir sınıf seç.'
+                : 'En az bir sınıf seç ya da sınavı herkese aç.'
             : null)
         );
       case 'NAME':
@@ -1250,12 +1253,16 @@ export const ExamWizard: React.FC<ExamWizardProps> = ({
                         detail:
                           'Dışarıdan girenler misafir sayılır, resmi sıralamayı etkilemez.',
                       },
-                      {
-                        id: 'PUBLIC',
-                        title: 'Herkese açık',
-                        detail:
-                          'Türkiye geneli: giren herkes resmi sıralamaya katılır.',
-                      },
+                      ...(ONLY_ASSIGNED_EXAMS
+                        ? []
+                        : [
+                            {
+                              id: 'PUBLIC',
+                              title: 'Herkese açık',
+                              detail:
+                                'Türkiye geneli: giren herkes resmi sıralamaya katılır.',
+                            },
+                          ]),
                     ] as { id: WizardAccess; title: string; detail: string }[]
                   ).map((a) => (
                     <ChoiceCard

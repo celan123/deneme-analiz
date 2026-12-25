@@ -27,6 +27,7 @@ import {
   getExamScheduleState,
 } from '../utils/examSchedule';
 import { gunVeSaat, kalanSure, odevMi } from '../utils/odev';
+import { ONLY_ASSIGNED_EXAMS } from '../utils/sinavErisimi';
 import { yarimKalan } from '../utils/sinavTaslagi';
 import { SinifaKatilPenceresi } from './SinifaKatilPenceresi';
 
@@ -41,10 +42,6 @@ interface StudentLobbyProps {
 }
 
 type DiscoveryMode = 'LIVE' | 'ARCHIVE';
-
-// Şimdilik öğrenci yalnızca sınıfına atanan sınavları görür: canlı/arşiv
-// şeridi ile sınav kodu ve arama bölmesi gizlenir. Açmak için false yap.
-const ONLY_ASSIGNED_EXAMS = true;
 
 function getExamClassIds(ex: Exam): string[] {
   if (ex.assigned_classroom_ids && ex.assigned_classroom_ids.length > 0) {
