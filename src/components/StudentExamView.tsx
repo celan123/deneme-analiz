@@ -781,8 +781,11 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase, connectNonce, exam.id]);
 
-  // Bekleme odası: sunucuya aralıklı yoklama (öğretmen "burada" görür) ve
-  // öğretmenin "Şimdi Başlat" komutunu anında yakalayan dinleyici
+  // Bekleme odası: sunucuya aralıklı yoklama. Öğretmen öğrenciyi "burada" görür;
+  // "Şimdi Başlat" ya da değişen sınav saati de bir sonraki yoklamada gelir.
+  // Bunun için canlı dinleyici (Supabase Realtime) açılmaz: bekleyen tek öğrenci
+  // bile veritabanında 9 ek bağlantı açtırır; 0,5 GB bellekli sunucuda bu yük tam
+  // sınavdan önceki dakikalara denk gelir.
   useEffect(() => {
     if (phase !== 'WAITING_ROOM') return;
 
@@ -839,38 +842,10 @@ export const StudentExamView: React.FC<StudentExamViewProps> = ({
     };
     schedulePoll();
 
-    const channel = supabase
-      ? supabase
-          .channel(`exam-start-${exam.id}`)
-          .on(
-            'postgres_changes',
-            {
-              event: 'UPDATE',
-              schema: 'public',
-              table: 'exams',
-              filter: `id=eq.${exam.id}`,
-            },
-            (payload) => {
-              const row = payload.new as {
-                starts_at?: string | null;
-                ends_at?: string | null;
-              };
-              applyUpdatedSchedule(
-                row.starts_at ?? null,
-                row.ends_at ?? null
-              );
-            }
-          )
-          .subscribe()
-      : null;
-
     return () => {
       cancelled = true;
       window.clearInterval(clockId);
       window.clearTimeout(pollId);
-      if (channel && supabase) {
-        supabase.removeChannel(channel);
-      }
     };
   }, [phase, exam.id, usesServerSession]);
 
