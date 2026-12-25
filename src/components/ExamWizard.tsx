@@ -387,9 +387,13 @@ export const ExamWizard: React.FC<ExamWizardProps> = ({
   const allApproved =
     draft.items.length > 0 && draft.items.every((it) => it.approved);
 
-  const eligibleClassrooms = classrooms.filter(
+  const seviyedekiSiniflar = classrooms.filter(
     (c) => c.grade == null || c.grade === draft.grade
   );
+  // O seviyede sınıf yoksa öbür sınıflar seçilebilir (ör. 8-A'ya 7. sınıf
+  // tekrarı); yoksa öğretmen sınavını hiç yayınlayamaz
+  const eligibleClassrooms =
+    seviyedekiSiniflar.length > 0 ? seviyedekiSiniflar : classrooms;
   const selectedClassrooms = eligibleClassrooms.filter((c) =>
     draft.classIds.includes(c.id)
   );
@@ -1275,6 +1279,14 @@ export const ExamWizard: React.FC<ExamWizardProps> = ({
                   ))}
                 </div>
               )}
+              {access !== 'PUBLIC' &&
+                seviyedekiSiniflar.length === 0 &&
+                eligibleClassrooms.length > 0 && (
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    {draft.grade}. sınıf seviyesinde sınıfın yok; {soz.adi} öbür
+                    sınıflarına verebilirsin.
+                  </p>
+                )}
               {access !== 'PUBLIC' &&
                 (eligibleClassrooms.length > 0 ? (
                   <SinifSecimBolumleri
