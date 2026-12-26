@@ -187,6 +187,13 @@ export interface AgentQuestionInput {
   celdiriciAnalizi?: Partial<Record<ValidOption, string>>;
 }
 // Merkezi Soru Havuzu kaydı (sınavdan bağımsız)
+/**
+ * Bağımsız okumanın sonucu.
+ * temiz: sorun görülmedi; duzeltildi: kusur düzeltildi ve yeniden okundu;
+ * itiraz: kusur görüldü, henüz düzeltilmedi ya da karara bağlanmadı.
+ */
+export type KontrolSonucu = 'temiz' | 'duzeltildi' | 'itiraz';
+
 export interface PoolQuestion {
   id: string;
   subject: string;
@@ -208,6 +215,11 @@ export interface PoolQuestion {
   created_at?: string;
   /** Dolu ise soru arşivdedir: yeni sınavlara, incelemeye ve sayılara girmez. */
   archived_at?: string | null;
+  /** Bağımsız okumanın tarihi; boşsa soru kontrol edilmemiştir. İçerik değişince veritabanı boşaltır. */
+  kontrol_tarihi?: string | null;
+  kontrol_sonucu?: KontrolSonucu | null;
+  /** İtirazın nedeni ya da kontrolün sınırı (ör. çözüm açıklaması okunmadı) */
+  kontrol_notu?: string | null;
 }
 export interface RankedParticipant {
   student_id: string;

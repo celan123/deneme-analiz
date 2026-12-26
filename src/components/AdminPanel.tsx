@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   fetchAllProfiles,
+  fetchPoolCheckSummary,
   fetchPoolQuestionById,
   fetchPoolSummary,
   fetchPoolUnitQuestions,
@@ -9,6 +10,7 @@ import {
   updatePoolQuestion,
   updateUserRole,
   type KullaniciKaydi,
+  type PoolCheckSummaryRow,
   type PoolSummaryRow,
 } from '../services/adminService';
 import {
@@ -22,6 +24,7 @@ import { validateAgentQuestions } from '../utils/questionValidator';
 import { useUnitPoolIndex } from '../hooks/useUnitPoolIndex';
 import { AnketSonuclari } from './AnketSonuclari';
 import { ImportValidationReport } from './ImportValidationReport';
+import { KontrolRozeti } from './KontrolRozeti';
 import { KullaniciYonetimi } from './KullaniciYonetimi';
 import { QuestionHoverPreview } from './QuestionHoverPreview';
 import { ReviewTrackingTab } from './ReviewTrackingTab';
@@ -35,6 +38,9 @@ interface AdminPanelProps {
 
 type AdminTab = 'POOL' | 'USERS' | 'REVIEWS' | 'SURVEYS';
 
+/** Ünite listesinin kontrol süzgeci */
+type KontrolSuzgeci = 'HEPSI' | 'KONTROLLU' | 'ITIRAZ' | 'KONTROLSUZ';
+
 const OPTION_KEYS: ValidOption[] = ['A', 'B', 'C', 'D'];
 
 function cleanJsonText(raw: string): string {
@@ -46,6 +52,15 @@ function cleanJsonText(raw: string): string {
 /** Bir ünite grubunun (sınıf × ders × ünite) benzersiz anahtarı */
 function groupKey(g: Pick<PoolSummaryRow, 'grade' | 'subject' | 'unit'>): string {
   return JSON.stringify([g.grade, g.subject, g.unit]);
+}
+
+/** Kontrol sayıları yenilenemezse havuz yine açılsın; yalnızca işaret sayıları görünmez. */
+async function fetchChecksSafely(): Promise<PoolCheckSummaryRow[]> {
+  try {
+    return await fetchPoolCheckSummary();
+  } catch {
+    return [];
+  }
 }
 
 function gradeLabel(grade: number | null): string {
@@ -63,6 +78,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [activeTab, setActiveTab] = useState<AdminTab>('POOL');
   // Havuzun tamamı indirilmez: sayılar özetten, sorular seçili üniteden gelir
   const [summary, setSummary] = useState<PoolSummaryRow[]>([]);
+  const [checks, setChecks] = useState<PoolCheckSummaryRow[]>([]);
   const [selectedGroupKey, setSelectedGroupKey] = useState<string>('');
   const [showArchived, setShowArchived] = useState<boolean>(false);
   const [pool, setPool] = useState<PoolQuestion[]>([]);
@@ -80,6 +96,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [searchTerm, setSearchTerm] = useState<string>('');
   const [gradeFilter, setGradeFilter] = useState<string>('ALL');
   const [subjectFilter, setSubjectFilter] = useState<string>('ALL');
+  const [checkFilter, setCheckFilter] = useState<KontrolSuzgeci>('HEPSI');
   const [showJsonImporter, setShowJsonImporter] = useState<boolean>(false);
   const [rawPoolJson, setRawPoolJson] = useState<string>('');
   const [importingPool, setImportingPool] = useState<boolean>(false);
@@ -98,12 +115,15 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const loadAllData = useCallback(async () => {
     setLoading(true);
     try {
-      const [summaryData, profileData, reviewCount] = await Promise.all([
-        fetchPoolSummary(),
-        fetchAllProfiles(),
-        countQuestionReviews(),
-      ]);
+      const [summaryData, profileData, reviewCount, checkData] =
+        await Promise.all([
+          fetchPoolSummary(),
+          fetchAllProfiles(),
+          countQuestionReviews(),
+          fetchChecksSafely(),
+        ]);
       setSummary(summaryData);
+      setChecks(checkData);
       setProfiles(profileData);
       setReviewTotal(reviewCount);
     } catch (err) {
@@ -117,7 +137,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
   const refreshSummary = useCallback(async () => {
     try {
-      setSummary(await fetchPoolSummary());
+      const [summaryData, checkData] = await Promise.all([
+        fetchPoolSummary(),
+        fetchChecksSafely(),
+      ]);
+      setSummary(summaryData);
+      setChecks(checkData);
     } catch {
       // Özet yenilenemese de liste çalışmaya devam etsin
     }
@@ -257,6 +282,27 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     [summary, matchesGradeSubject, showArchived]
   );
 
+  // Kontrol edilmiş soru sayıları (ünite anahtarına göre)
+  const checkByGroup = useMemo(() => {
+    const map = new Map<string, PoolCheckSummaryRow>();
+    checks.forEach((c) => map.set(groupKey(c), c));
+    return map;
+  }, [checks]);
+
+  // Filtredeki ünitelerin kontrol toplamları
+  const checkTotals = useMemo(() => {
+    const t = { aktif: 0, temiz: 0, duzeltildi: 0, itiraz: 0 };
+    filteredGroups.forEach((g) => {
+      t.aktif += g.aktif;
+      const c = checkByGroup.get(groupKey(g));
+      if (!c) return;
+      t.temiz += c.temiz;
+      t.duzeltildi += c.duzeltildi;
+      t.itiraz += c.itiraz;
+    });
+    return { ...t, toplam: t.temiz + t.duzeltildi + t.itiraz };
+  }, [filteredGroups, checkByGroup]);
+
   // Özet tablosu ağacı: ders → sınıf → ünite (toplamlarıyla)
   const summaryTree = useMemo(() => {
     type GradeNode = {
@@ -264,6 +310,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       grade: number | null;
       aktif: number;
       arsiv: number;
+      kontrol: number;
       units: PoolSummaryRow[];
     };
     type SubjectNode = {
@@ -287,6 +334,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           grade: g.grade,
           aktif: 0,
           arsiv: 0,
+          kontrol: 0,
           units: [],
         };
         s.grades.push(gr);
@@ -294,11 +342,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       gr.units.push(g);
       gr.aktif += g.aktif;
       gr.arsiv += g.arsiv;
+      const c = checkByGroup.get(groupKey(g));
+      if (c) gr.kontrol += c.temiz + c.duzeltildi + c.itiraz;
       s.aktif += g.aktif;
       s.arsiv += g.arsiv;
     });
     return subjects;
-  }, [filteredGroups]);
+  }, [filteredGroups, checkByGroup]);
 
   // Açık olan sınıf satırları (varsayılan: hepsi kapalı)
   const [openGrades, setOpenGrades] = useState<Set<string>>(() => new Set());
@@ -320,13 +370,16 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
   const filteredPool = useMemo(() => {
     const term = searchTerm.trim().toLowerCase();
-    if (!term) return pool;
     return pool.filter((q) => {
+      if (checkFilter === 'KONTROLLU' && !q.kontrol_tarihi) return false;
+      if (checkFilter === 'KONTROLSUZ' && q.kontrol_tarihi) return false;
+      if (checkFilter === 'ITIRAZ' && q.kontrol_sonucu !== 'itiraz') return false;
+      if (!term) return true;
       const hay =
         `${q.id} ${q.outcome_code} ${q.outcome_title} ${q.question_text ?? ''}`.toLowerCase();
       return hay.includes(term);
     });
-  }, [pool, searchTerm]);
+  }, [pool, searchTerm, checkFilter]);
 
   // Öğretmen adları ve soru bazlı değerlendirmeler
   const profileNameMap = useMemo(() => {
@@ -443,7 +496,15 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         prev.map((item) => (item.id === updated.id ? updated : item))
       );
       setEditingQuestion(null);
-      setFeedback({ type: 'ok', text: 'Soru havuzda güncellendi.' });
+      // İçerik değişince kontrol işaretini veritabanı kaldırır
+      const checkDropped =
+        Boolean(editingQuestion.kontrol_tarihi) && !updated.kontrol_tarihi;
+      setFeedback({
+        type: 'ok',
+        text: checkDropped
+          ? 'Soru havuzda güncellendi. İçeriği değiştiği için kontrol işareti kaldırıldı.'
+          : 'Soru havuzda güncellendi.',
+      });
       await Promise.all([onExamsChanged(), refreshSummary()]);
     } catch (err) {
       const msg =
@@ -933,9 +994,27 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           {!selectedGroupKey && (
             <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
               <div className="px-5 py-3 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-sm font-extrabold text-slate-900">
-                  Havuz Özeti
-                </h3>
+                <div>
+                  <h3 className="text-sm font-extrabold text-slate-900">
+                    Havuz Özeti
+                  </h3>
+                  {checkTotals.toplam > 0 && (
+                    <p className="mt-0.5 text-[11px] font-semibold text-slate-500">
+                      <span className="font-black text-teal-800">
+                        {checkTotals.toplam.toLocaleString('tr-TR')}
+                      </span>{' '}
+                      soru kontrol edildi (%
+                      {(
+                        (100 * checkTotals.toplam) /
+                        Math.max(checkTotals.aktif, 1)
+                      ).toLocaleString('tr-TR', { maximumFractionDigits: 1 })}
+                      ): {checkTotals.temiz.toLocaleString('tr-TR')} sorun
+                      görülmedi, {checkTotals.duzeltildi.toLocaleString('tr-TR')}{' '}
+                      düzeltildi, {checkTotals.itiraz.toLocaleString('tr-TR')}{' '}
+                      itiraz var
+                    </p>
+                  )}
+                </div>
                 <div className="flex items-center gap-3">
                   <span className="text-xs font-bold text-slate-500">
                     Sınıfa tıkla, üniteleri aç; üniteye tıkla, soruları listele
@@ -1002,6 +1081,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                                 </span>
                                 <span className="block text-[11px] font-semibold text-slate-400">
                                   {gr.units.length} ünite
+                                  {gr.kontrol > 0 && (
+                                    <span className="text-teal-700">
+                                      {' '}
+                                      · {gr.kontrol} kontrol edildi
+                                    </span>
+                                  )}
                                 </span>
                               </span>
                               <span className="text-right">
@@ -1019,43 +1104,65 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                             {/* ÜNİTELER */}
                             {isOpen && (
                               <ul className="border-t border-slate-100 divide-y divide-slate-100 bg-slate-50/60">
-                                {gr.units.map((g) => (
-                                  <li key={groupKey(g)}>
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        setSelectedGroupKey(groupKey(g))
-                                      }
-                                      className="w-full text-left px-4 py-2 flex items-center gap-2 text-xs hover:bg-indigo-50 cursor-pointer"
-                                    >
-                                      <span className="flex-1 min-w-0 font-semibold text-slate-700">
-                                        {unitLabel(g.unit)}
-                                      </span>
-                                      <span
-                                        className={`font-bold tabular-nums ${
-                                          g.aktif >= 900
-                                            ? 'text-rose-700'
-                                            : 'text-slate-800'
-                                        }`}
-                                        title={
-                                          g.aktif >= 900
-                                            ? 'Ünite 1000 soru sınırına yaklaşıyor'
-                                            : undefined
+                                {gr.units.map((g) => {
+                                  const check = checkByGroup.get(groupKey(g));
+                                  const checkedOk = check
+                                    ? check.temiz + check.duzeltildi
+                                    : 0;
+                                  return (
+                                    <li key={groupKey(g)}>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setSelectedGroupKey(groupKey(g))
                                         }
+                                        className="w-full text-left px-4 py-2 flex items-center gap-2 text-xs hover:bg-indigo-50 cursor-pointer"
                                       >
-                                        {g.aktif.toLocaleString('tr-TR')}
-                                      </span>
-                                      {g.arsiv > 0 && (
-                                        <span
-                                          className="text-[10px] font-semibold text-slate-400 tabular-nums"
-                                          title="Arşiv"
-                                        >
-                                          +{g.arsiv}
+                                        <span className="flex-1 min-w-0 font-semibold text-slate-700">
+                                          {unitLabel(g.unit)}
                                         </span>
-                                      )}
-                                    </button>
-                                  </li>
-                                ))}
+                                        {checkedOk > 0 && (
+                                          <span
+                                            className="text-[10px] font-bold text-teal-700 tabular-nums"
+                                            title="Kontrol edilen, itirazı olmayan soru"
+                                          >
+                                            ✓{checkedOk}
+                                          </span>
+                                        )}
+                                        {check && check.itiraz > 0 && (
+                                          <span
+                                            className="text-[10px] font-bold text-orange-700 tabular-nums"
+                                            title="Kontrolde itiraz gören soru"
+                                          >
+                                            !{check.itiraz}
+                                          </span>
+                                        )}
+                                        <span
+                                          className={`font-bold tabular-nums ${
+                                            g.aktif >= 900
+                                              ? 'text-rose-700'
+                                              : 'text-slate-800'
+                                          }`}
+                                          title={
+                                            g.aktif >= 900
+                                              ? 'Ünite 1000 soru sınırına yaklaşıyor'
+                                              : undefined
+                                          }
+                                        >
+                                          {g.aktif.toLocaleString('tr-TR')}
+                                        </span>
+                                        {g.arsiv > 0 && (
+                                          <span
+                                            className="text-[10px] font-semibold text-slate-400 tabular-nums"
+                                            title="Arşiv"
+                                          >
+                                            +{g.arsiv}
+                                          </span>
+                                        )}
+                                      </button>
+                                    </li>
+                                  );
+                                })}
                               </ul>
                             )}
                           </div>
@@ -1102,6 +1209,19 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 onChange={(e) => setSearchTerm(e.target.value)}
                 className="flex-1 min-w-[220px] rounded-xl border border-slate-300 px-3.5 py-2 text-xs font-medium text-slate-800 focus:border-indigo-500 focus:outline-none"
               />
+              <select
+                aria-label="Kontrol durumuna göre süz"
+                value={checkFilter}
+                onChange={(e) =>
+                  setCheckFilter(e.target.value as KontrolSuzgeci)
+                }
+                className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-700"
+              >
+                <option value="HEPSI">Kontrol: hepsi</option>
+                <option value="KONTROLLU">Kontrol edilenler</option>
+                <option value="ITIRAZ">İtiraz olanlar</option>
+                <option value="KONTROLSUZ">Kontrol edilmeyenler</option>
+              </select>
             </div>
           )}
 
@@ -1143,7 +1263,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   }`}
                 >
                   <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2 sm:flex-1 sm:min-w-0">
                       {q.archived_at && (
                         <span className="px-2.5 py-0.5 rounded-md bg-slate-700 text-white text-xs font-bold">
                           Arşivde
@@ -1185,6 +1305,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                             : '⏳ Bekliyor'}{' '}
                         ({approves} Olur / {rejects} Olmaz)
                       </span>
+                      <KontrolRozeti question={q} />
                     </div>
 
                     <div
@@ -1221,6 +1342,17 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   <p className="text-sm font-medium text-slate-900 line-clamp-2">
                     <KokluMetin text={q.question_text} />
                   </p>
+                  {q.kontrol_tarihi && q.kontrol_notu && (
+                    <p
+                      className={`text-xs ${
+                        q.kontrol_sonucu === 'itiraz'
+                          ? 'font-semibold text-orange-900 bg-orange-50 border border-orange-200 rounded-lg px-3 py-2'
+                          : 'text-slate-500'
+                      }`}
+                    >
+                      Kontrol notu: {q.kontrol_notu}
+                    </p>
+                  )}
 
                   {reviewNotes.length > 0 && (
                     <div className="pt-2 border-t border-slate-100 space-y-1.5">

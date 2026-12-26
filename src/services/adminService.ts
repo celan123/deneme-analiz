@@ -101,6 +101,23 @@ export async function fetchPoolSummary(): Promise<PoolSummaryRow[]> {
   return (data ?? []) as PoolSummaryRow[];
 }
 
+/** Sınıf × ders × ünite başına kontrol edilmiş aktif soru sayısı (veritabanında sayılır). */
+export interface PoolCheckSummaryRow {
+  grade: number | null;
+  subject: string;
+  unit: string | null;
+  temiz: number;
+  duzeltildi: number;
+  itiraz: number;
+}
+
+export async function fetchPoolCheckSummary(): Promise<PoolCheckSummaryRow[]> {
+  if (!supabase) throw new Error('Supabase bağlantısı hazır değil.');
+  const { data, error } = await supabase.rpc('havuz_kontrol_ozeti');
+  if (error) throw error;
+  return (data ?? []) as PoolCheckSummaryRow[];
+}
+
 /**
  * Tek bir ünitenin sorularını döndürür. Ünite başına 1000 sorunun altında
  * kalınacak olsa da güvence için sayfa sayfa okur.
